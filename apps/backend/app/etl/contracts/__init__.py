@@ -1,0 +1,3 @@
+from .cable_dataset_v1 import CONTRACT_VERSION, TABLE_CONTRACTS
+
+__all__ = ["CONTRACT_VERSION", "TABLE_CONTRACTS"]
