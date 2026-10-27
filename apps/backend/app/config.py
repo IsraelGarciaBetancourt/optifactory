@@ -14,6 +14,12 @@ class Settings(BaseSettings):
     max_upload_bytes: int = 314_572_800
     import_batch_size: int = 5_000
 
+    # Auth / JWT
+    jwt_secret_key: str = "change_me_super_secret_key_at_least_32_chars_long"
+    jwt_algorithm: str = "HS256"
+    jwt_access_token_expire_minutes: int = 60 * 8  # 8 horas
+    jwt_refresh_token_expire_days: int = 30
+
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     @property

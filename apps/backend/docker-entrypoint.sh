@@ -27,6 +27,34 @@ EOF
     echo "Applying Alembic database migrations..."
     alembic upgrade head
 
+    echo "Seeding initial admin user (if not exists)..."
+    python - << 'PYEOF'
+import os, sys
+sys.path.insert(0, "/app")
+
+from app.db.session import SessionLocal
+from app.services.auth import get_user_by_username, create_user
+
+admin_username = os.environ.get("ADMIN_USERNAME", "admin")
+admin_password = os.environ.get("ADMIN_PASSWORD", "")
+admin_email    = os.environ.get("ADMIN_EMAIL", "admin@optifactory.local")
+
+if not admin_password:
+    print("ADMIN_PASSWORD not set – skipping admin seed.")
+else:
+    db = SessionLocal()
+    try:
+        existing = get_user_by_username(db, admin_username)
+        if existing:
+            print(f"Admin user '{admin_username}' already exists – skipping seed.")
+        else:
+            create_user(db, email=admin_email, username=admin_username,
+                        password=admin_password, full_name="Administrator", role="admin")
+            print(f"Admin user '{admin_username}' created successfully.")
+    finally:
+        db.close()
+PYEOF
+
     echo "Starting FastAPI with Uvicorn on 0.0.0.0:8000..."
     exec uvicorn app.main:app --host 0.0.0.0 --port 8000
 

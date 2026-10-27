@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .api.v1 import (
+    auth_router,
     commercial_data_router,
     dataset_imports_router,
     economic_analysis_router,
@@ -21,6 +22,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.include_router(auth_router, prefix="/api/v1")
 app.include_router(dataset_imports_router, prefix="/api/v1")
 app.include_router(production_resources_router, prefix="/api/v1")
 app.include_router(commercial_data_router, prefix="/api/v1")

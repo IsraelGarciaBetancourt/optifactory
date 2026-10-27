@@ -47,6 +47,15 @@ services:
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
       IMPORT_STORAGE_DIR: /app/var/imports
       APP_ENV: production
+      # Auth / JWT
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-change_me_super_secret_key_at_least_32_chars_long}
+      JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
+      JWT_ACCESS_TOKEN_EXPIRE_MINUTES: ${JWT_ACCESS_TOKEN_EXPIRE_MINUTES:-480}
+      JWT_REFRESH_TOKEN_EXPIRE_DAYS: ${JWT_REFRESH_TOKEN_EXPIRE_DAYS:-30}
+      # Admin seed
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@optifactory.local}
     volumes:
       - import_storage:/app/var/imports
     expose:
