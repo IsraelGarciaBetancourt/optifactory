@@ -88,7 +88,7 @@ def refresh(body: RefreshRequest, db: Session = Depends(get_db)) -> TokenRespons
 
 # ── POST /auth/logout ─────────────────────────────────────────────────────────
 
-@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT, summary="Cerrar sesión")
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT, response_model=None, summary="Cerrar sesión")
 def logout(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -134,7 +134,7 @@ def me(current_user: User = Depends(get_current_user)) -> UserOut:
 
 # ── POST /auth/change-password ────────────────────────────────────────────────
 
-@router.post("/change-password", status_code=status.HTTP_204_NO_CONTENT, summary="Cambiar contraseña")
+@router.post("/change-password", status_code=status.HTTP_204_NO_CONTENT, response_model=None, summary="Cambiar contraseña")
 def change_password(
     body: ChangePasswordRequest,
     current_user: User = Depends(get_current_user),
