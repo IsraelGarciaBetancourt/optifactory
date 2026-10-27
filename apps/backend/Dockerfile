@@ -15,6 +15,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 
+RUN python -c "from app.main import app; from app.services.auth import hash_password; hash_password('build-check')"
+
 RUN chmod +x docker-entrypoint.sh && \
     mkdir -p /app/var/imports
 
