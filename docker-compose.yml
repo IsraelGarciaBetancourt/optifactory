@@ -1,0 +1,105 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: optifactory-db
+    restart: always
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-cable_io}
+      POSTGRES_USER: ${POSTGRES_USER:-cable_io}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_production_secure_pwd}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-cable_io} -d ${POSTGRES_DB:-cable_io}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: optifactory-redis
+    restart: always
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: ./apps/backend
+      dockerfile: Dockerfile
+    container_name: optifactory-api
+    restart: always
+    command: ["api"]
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-cable_io}:${POSTGRES_PASSWORD:-change_me_production_secure_pwd}@db:5432/${POSTGRES_DB:-cable_io}
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+      IMPORT_STORAGE_DIR: /app/var/imports
+      APP_ENV: production
+    volumes:
+      - import_storage:/app/var/imports
+    ports:
+      - "${API_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  worker:
+    build:
+      context: ./apps/backend
+      dockerfile: Dockerfile
+    container_name: optifactory-worker
+    restart: always
+    command: ["worker"]
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      api:
+        condition: service_started
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-cable_io}:${POSTGRES_PASSWORD:-change_me_production_secure_pwd}@db:5432/${POSTGRES_DB:-cable_io}
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+      IMPORT_STORAGE_DIR: /app/var/imports
+      CELERY_CONCURRENCY: ${CELERY_CONCURRENCY:-2}
+      CELERY_LOGLEVEL: ${CELERY_LOGLEVEL:-INFO}
+      APP_ENV: production
+    volumes:
+      - import_storage:/app/var/imports
+
+  web:
+    build:
+      context: ./apps/web
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000/api/v1}
+    container_name: optifactory-web
+    restart: always
+    depends_on:
+      api:
+        condition: service_started
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+
+volumes:
+  postgres_data:
+  redis_data:
+  import_storage:
