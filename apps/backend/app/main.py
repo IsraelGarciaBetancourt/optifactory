@@ -1,7 +1,15 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from .api.v1 import dataset_imports_router
+from .api.v1 import (
+    commercial_data_router,
+    dataset_imports_router,
+    economic_analysis_router,
+    inventory_router,
+    machinery_planning_router,
+    production_optimization_router,
+    production_resources_router,
+)
 from .config import get_settings
 
 settings = get_settings()
@@ -14,6 +22,12 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(dataset_imports_router, prefix="/api/v1")
+app.include_router(production_resources_router, prefix="/api/v1")
+app.include_router(commercial_data_router, prefix="/api/v1")
+app.include_router(economic_analysis_router, prefix="/api/v1")
+app.include_router(production_optimization_router, prefix="/api/v1")
+app.include_router(machinery_planning_router, prefix="/api/v1")
+app.include_router(inventory_router, prefix="/api/v1")
 
 
 @app.get("/health", tags=["system"])

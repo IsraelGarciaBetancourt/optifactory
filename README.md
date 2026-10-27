@@ -1,9 +1,9 @@
 # OptiFactory
 
 Sistema web académico de apoyo a la decisión para la planificación de una
-fábrica de cables eléctricos. El proyecto integra la importación y validación
-de datos de Excel, su almacenamiento versionado en PostgreSQL y una interfaz
-web para consultar el estado de los datasets.
+fábrica de cables eléctricos. El proyecto integra importación y validación de
+Excel, almacenamiento versionado en PostgreSQL, análisis operativo/económico y
+optimización MILP de producción.
 
 El proyecto corresponde a un caso de Investigación Operativa. Los resultados
 calculados representan escenarios del modelo; no son registros contables ni
@@ -11,7 +11,7 @@ ahorros comprobados de una empresa real.
 
 ## Estado actual
 
-La primera entrega funcional se concentra en el módulo ETL y calidad de datos:
+Los módulos funcionales actuales son:
 
 - previsualización de archivos `.xlsx` antes de cargarlos;
 - detección de las 23 tablas distribuidas en las hojas `Sets`, `Operations` y
@@ -22,10 +22,19 @@ La primera entrega funcional se concentra en el módulo ETL y calidad de datos:
 - materialización transaccional en tablas relacionales de PostgreSQL;
 - versionado y activación de datasets;
 - interfaz Next.js para previsualizar importaciones y consultar su progreso.
+- productos, rutas, máquinas, tiempos y capacidades;
+- demanda contractual y no contractual por escenario;
+- costos, precios y márgenes directos en USD como supuesto del proyecto;
+- optimización MILP con demanda contractual obligatoria, demanda opcional,
+  lotes mínimos, inventario y capacidad regular/extraordinaria;
+- ejecuciones asíncronas persistidas mediante Celery, Redis y PostgreSQL.
+- planificación agregada de maquinaria con carga por periodo, capacidad libre,
+  uso extraordinario y detección diagnóstica de cuellos de botella.
+- balance de inventarios por producto y periodo, con trazabilidad de entradas,
+  salidas, remanentes y costos de almacenamiento.
 
-La optimización, los escenarios, los reportes avanzados y el simulador 3D
-forman parte del alcance posterior. Algunas opciones aparecen en la interfaz
-como módulos en preparación.
+La secuenciación detallada por turnos y horas, los escenarios editables, los
+reportes avanzados y el simulador 3D forman parte del alcance posterior.
 
 ## Arquitectura
 
@@ -36,6 +45,7 @@ como módulos en preparación.
 | Persistencia | PostgreSQL, SQLAlchemy, Alembic |
 | ETL | Python, openpyxl, contrato `cable_dataset_v1` |
 | Trabajos en segundo plano | Celery + Redis |
+| Optimización | Pyomo + HiGHS |
 | Pruebas | pytest |
 
 El flujo principal es:
@@ -44,9 +54,9 @@ El flujo principal es:
 XLSX → previsualización → confirmación → Redis/Celery → validación → PostgreSQL
 ```
 
-La API no ejecuta la carga pesada dentro de la solicitud HTTP. La confirmación
-devuelve el identificador de la importación y el worker procesa el archivo de
-forma independiente.
+La API no ejecuta la carga ni la optimización pesada dentro de la solicitud
+HTTP. Devuelve un identificador y el worker procesa el trabajo de forma
+independiente.
 
 ## Requisitos
 
@@ -207,6 +217,17 @@ PYTHONPATH=apps/backend pytest apps/backend/tests
 Las pruebas del contrato verifican, entre otros puntos, que el archivo de
 prueba contiene 23 tablas, 1.442 registros de origen y 7 celdas con fórmulas.
 
+## Documentación funcional
+
+- [`docs/RESUMEN_ETL_IMPLEMENTADO.md`](docs/RESUMEN_ETL_IMPLEMENTADO.md)
+- [`docs/MODULO_02_PRODUCTOS_MAQUINARIA.md`](docs/MODULO_02_PRODUCTOS_MAQUINARIA.md)
+- [`docs/MODULO_03_DEMANDA_VENTAS.md`](docs/MODULO_03_DEMANDA_VENTAS.md)
+- [`docs/MODULO_04_COSTOS_RENTABILIDAD.md`](docs/MODULO_04_COSTOS_RENTABILIDAD.md)
+- [`docs/MODULO_05_OPTIMIZACION_PRODUCCION.md`](docs/MODULO_05_OPTIMIZACION_PRODUCCION.md)
+- [`docs/MODULO_06_PLANIFICACION_MAQUINARIA.md`](docs/MODULO_06_PLANIFICACION_MAQUINARIA.md)
+- [`docs/MODULO_07_INVENTARIOS.md`](docs/MODULO_07_INVENTARIOS.md)
+- [`docs/optimization-assumptions.md`](docs/optimization-assumptions.md)
+
 ## Estructura del repositorio
 
 ```text
@@ -243,11 +264,20 @@ publicado en Mendeley Data bajo licencia CC BY 4.0:
 
 El archivo contiene datos agregados de productos, máquinas, capacidades,
 costos, precios y demanda por escenarios. Las unidades económicas y de tiempo
-deben interpretarse según la fuente original; el sistema no las rotula
-automáticamente como soles, dólares, horas o segundos.
+no están declaradas por la fuente. Por decisión del proyecto, el sistema
+muestra los valores económicos en USD sin convertir los datos originales; la
+unidad física de tiempos y capacidades continúa marcada como no confirmada.
 
 ## Documentación adicional
 
 - [Guía de desarrollo local](docs/GUIA_DESARROLLO_LOCAL.md)
 - [Plan de implementación del módulo ETL](docs/PLAN_IMPLEMENTACION_MODULO_ETL.md)
+- [Módulo 02: productos y maquinaria](docs/MODULO_02_PRODUCTOS_MAQUINARIA.md)
+- [Módulo 03: demanda y ventas](docs/MODULO_03_DEMANDA_VENTAS.md)
+- [Módulo 04: costos y rentabilidad modelada](docs/MODULO_04_COSTOS_RENTABILIDAD.md)
+- [Módulo 05: optimización de producción](docs/MODULO_05_OPTIMIZACION_PRODUCCION.md)
+- [Módulo 06: planificación de maquinaria](docs/MODULO_06_PLANIFICACION_MAQUINARIA.md)
+- [Módulo 07: inventarios](docs/MODULO_07_INVENTARIOS.md)
+- [Diccionario de datos y estado de unidades](docs/data-dictionary.md)
+- [Supuestos de optimización](docs/optimization-assumptions.md)
 - [Contexto funcional y arquitectura](AGENT_CONTEXT_FABRICA_CABLES_IO.md)

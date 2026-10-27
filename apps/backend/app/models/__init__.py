@@ -1,5 +1,6 @@
 from .etl import Dataset, DatasetImport, DatasetRecord, ImportBlock, ImportValidationIssue
 from . import domain
+from .optimization import OptimizationMachinePlan, OptimizationMarketSale, OptimizationProductPlan, OptimizationRun
 
 __all__ = [
     "Dataset",
@@ -7,5 +8,9 @@ __all__ = [
     "DatasetRecord",
     "ImportBlock",
     "ImportValidationIssue",
+    "OptimizationRun",
+    "OptimizationProductPlan",
+    "OptimizationMachinePlan",
+    "OptimizationMarketSale",
     "domain",
 ]

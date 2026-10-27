@@ -4,7 +4,13 @@ import { useState } from "react";
 import { Cable, ChevronRight, Menu, Settings2, X } from "lucide-react";
 
 import { EtlModule } from "./components/EtlModule";
+import { DemandSalesModule } from "./components/DemandSalesModule";
+import { EconomicAnalysisModule } from "./components/EconomicAnalysisModule";
 import { ModulePlaceholder } from "./components/ModulePlaceholder";
+import { MachineryPlanningModule } from "./components/MachineryPlanningModule";
+import { InventoryModule } from "./components/InventoryModule";
+import { ProductsMachineryModule } from "./components/ProductsMachineryModule";
+import { ProductionOptimizationModule } from "./components/ProductionOptimizationModule";
 import { modules } from "./lib/modules";
 
 export default function Home() {
@@ -44,7 +50,7 @@ export default function Home() {
       </header>
 
       <div className="dashboard-content">
-        {active.id === "etl" ? <EtlModule /> : <ModulePlaceholder module={active} />}
+        {active.id === "etl" ? <EtlModule /> : active.id === "products" ? <ProductsMachineryModule /> : active.id === "demand" ? <DemandSalesModule /> : active.id === "costs" ? <EconomicAnalysisModule /> : active.id === "optimization" ? <ProductionOptimizationModule /> : active.id === "planning" ? <MachineryPlanningModule /> : active.id === "inventory" ? <InventoryModule /> : <ModulePlaceholder module={active} />}
       </div>
     </section>
   </main>;
