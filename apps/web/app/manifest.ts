@@ -5,6 +5,8 @@ export default function manifest(): MetadataRoute.Manifest {
     name: "OptiFactory",
     short_name: "OptiFactory",
     description: "OptiFactory: optimización y simulación de una fábrica de cables",
+    lang: "es",
+    dir: "ltr",
     start_url: "/",
     scope: "/",
     id: "/",
@@ -20,11 +22,24 @@ export default function manifest(): MetadataRoute.Manifest {
         purpose: "any",
       },
       {
+        src: "/icons/icon-maskable-192x192.png",
+        sizes: "192x192",
+        type: "image/png",
+        purpose: "maskable",
+      },
+      {
         src: "/icons/icon-512x512.png",
         sizes: "512x512",
         type: "image/png",
         purpose: "any",
       },
+      {
+        src: "/icons/icon-maskable-512x512.png",
+        sizes: "512x512",
+        type: "image/png",
+        purpose: "maskable",
+      },
     ],
+    categories: ["business", "productivity", "utilities"],
   };
 }

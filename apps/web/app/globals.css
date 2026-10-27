@@ -82,3 +82,14 @@ button, a { font:inherit; } button { cursor:pointer; }
 @media (max-width:1100px) { .inventory-product-grid { grid-template-columns:repeat(3,1fr); }.inventory-overview-grid { grid-template-columns:1fr; } }
 @media (max-width:700px) { .inventory-product-grid { grid-template-columns:repeat(2,1fr); }.inventory-product-summary { grid-template-columns:repeat(2,1fr); }.inventory-chart,.inventory-product-chart { height:275px; } }
 @media (max-width:480px) { .inventory-product-grid,.inventory-product-summary { grid-template-columns:1fr; } }
+
+/* PWA: respeta las zonas seguras de iOS y Android en modo standalone */
+@supports (padding: env(safe-area-inset-top)) {
+  .sidebar { padding-bottom:max(18px,env(safe-area-inset-bottom)); padding-left:max(14px,env(safe-area-inset-left)); padding-top:max(24px,env(safe-area-inset-top)); }
+  .topbar { height:calc(68px + env(safe-area-inset-top)); padding-left:max(35px,env(safe-area-inset-left)); padding-right:max(35px,env(safe-area-inset-right)); padding-top:env(safe-area-inset-top); }
+  .dashboard-content { padding-bottom:max(52px,calc(32px + env(safe-area-inset-bottom))); }
+  @media (max-width:820px) {
+    .topbar { height:calc(62px + env(safe-area-inset-top)); padding-bottom:0; padding-left:max(16px,env(safe-area-inset-left)); padding-right:max(16px,env(safe-area-inset-right)); padding-top:env(safe-area-inset-top); }
+    .dashboard-content { padding-bottom:max(40px,calc(24px + env(safe-area-inset-bottom))); padding-left:max(20px,env(safe-area-inset-left)); padding-right:max(20px,env(safe-area-inset-right)); }
+  }
+}
