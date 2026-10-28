@@ -20,6 +20,7 @@ class InventoryRunResponse(BaseModel):
     objective_value: Decimal
     solver_name: str
     solver_version: str | None
+    capacity_policy: str | None = None
     created_at: datetime
     finished_at: datetime | None
 

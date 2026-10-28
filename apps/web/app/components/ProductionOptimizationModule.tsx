@@ -1,5 +1,8 @@
 "use client";
 
+import { authenticatedFetch } from "../lib/api";
+import { useAuth } from "../lib/auth-context";
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle, BadgeDollarSign, CheckCircle2, Clock3, Database, Factory,
@@ -8,6 +11,8 @@ import {
 import {
   Bar, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
+
+import { RunExplanation } from "./RunExplanation";
 
 import type {
   OptimizationNumeric,
@@ -43,8 +48,12 @@ function termKey(term: { contract_code: string; flexibility: OptimizationNumeric
 }
 
 export function ProductionOptimizationModule() {
+  const canEdit = useAuth().user?.role === "admin";
   const [overview, setOverview] = useState<ProductionOptimizationOverview | null>(null);
   const [run, setRun] = useState<OptimizationRunDetail | null>(null);
+  const [reference, setReference] = useState<OptimizationRunDetail | null>(null);
+  const [referenceError, setReferenceError] = useState<string | null>(null);
+  const [startingReference, setStartingReference] = useState(false);
   const [scenario, setScenario] = useState(1);
   const [selectedTerm, setSelectedTerm] = useState("");
   const [isLoading, setIsLoading] = useState(true);
@@ -52,7 +61,7 @@ export function ProductionOptimizationModule() {
   const [error, setError] = useState<string | null>(null);
 
   const loadRun = useCallback(async (runId: string) => {
-    const response = await fetch(`${apiBaseUrl}/production-optimization/runs/${runId}`, { cache: "no-store" });
+    const response = await authenticatedFetch(`${apiBaseUrl}/production-optimization/runs/${runId}`, { cache: "no-store" });
     const payload = await response.json();
     if (!response.ok) throw new Error(payload.detail ?? "No se pudo consultar la optimización.");
     const detail = payload as OptimizationRunDetail;
@@ -63,14 +72,14 @@ export function ProductionOptimizationModule() {
   const loadOverview = useCallback(async () => {
     setIsLoading(true);
     try {
-      const response = await fetch(`${apiBaseUrl}/production-optimization/overview`, { cache: "no-store" });
+      const response = await authenticatedFetch(`${apiBaseUrl}/production-optimization/overview`, { cache: "no-store" });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.detail ?? "No se pudo abrir el optimizador.");
       const data = payload as ProductionOptimizationOverview;
       setOverview(data);
       setScenario((current) => data.scenarios.some((item) => item.scenario === current) ? current : data.scenarios[0]?.scenario ?? 1);
       setSelectedTerm((current) => data.contract_terms.some((item) => termKey(item) === current) ? current : data.contract_terms[0] ? termKey(data.contract_terms[0]) : "");
-      const preferredRun = data.recent_runs.find((item) => item.status === "succeeded") ?? data.recent_runs[0];
+      const preferredRun = data.recent_runs.find((item) => item.status === "succeeded" && item.result_summary.plan_type !== "contract_only") ?? data.recent_runs.find((item) => item.result_summary.plan_type !== "contract_only");
       if (preferredRun && (!run || run.id !== preferredRun.id)) await loadRun(preferredRun.id);
       setError(null);
     } catch (loadError) {
@@ -88,7 +97,7 @@ export function ProductionOptimizationModule() {
       try {
         const updated = await loadRun(run.id);
         if (!["queued", "running"].includes(updated.status)) {
-          const response = await fetch(`${apiBaseUrl}/production-optimization/overview`, { cache: "no-store" });
+          const response = await authenticatedFetch(`${apiBaseUrl}/production-optimization/overview`, { cache: "no-store" });
           if (response.ok) setOverview(await response.json());
         }
       } catch (pollError) {
@@ -98,13 +107,55 @@ export function ProductionOptimizationModule() {
     return () => window.clearInterval(timer);
   }, [loadRun, run]);
 
+  // Resume a reference for the selected optimized run, including after reload.
+  useEffect(() => {
+    let cancelled = false;
+    setReference(null);
+    setReferenceError(null);
+    if (!run || run.input_snapshot.plan_type === "contract_only") return;
+    const saved = overview?.recent_runs.find((item) => item.result_summary.reference_for_run_id === run.id);
+    if (saved) {
+      authenticatedFetch(`${apiBaseUrl}/production-optimization/runs/${saved.id}`, { cache: "no-store" })
+        .then(async (response) => { if (!response.ok) throw new Error("No se pudo recuperar la referencia."); return response.json() as Promise<OptimizationRunDetail>; })
+        .then((data) => { if (!cancelled) setReference(data); })
+        .catch(() => { if (!cancelled) setReferenceError("No se pudo recuperar la referencia."); });
+    }
+    return () => { cancelled = true; };
+  }, [run?.id, overview?.recent_runs]);
+
+  useEffect(() => {
+    if (!reference || !["queued", "running"].includes(reference.status)) return;
+    const timer = window.setInterval(async () => {
+      try {
+        const response = await authenticatedFetch(`${apiBaseUrl}/production-optimization/runs/${reference.id}`, { cache: "no-store" });
+        if (!response.ok) throw new Error("No se pudo consultar la referencia.");
+        const updated = await response.json() as OptimizationRunDetail;
+        setReference((current) => current?.id === updated.id ? updated : current);
+      } catch (error) { setReferenceError(error instanceof Error ? error.message : "No se pudo consultar la referencia."); }
+    }, 2500);
+    return () => window.clearInterval(timer);
+  }, [reference?.id, reference?.status]);
+
+  const startReference = async () => {
+    if (!run) return;
+    setStartingReference(true);
+    setReferenceError(null);
+    try {
+      const response = await authenticatedFetch(`${apiBaseUrl}/production-optimization/runs/${run.id}/reference`, { method: "POST" });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.detail ?? "No se pudo iniciar la referencia.");
+      setReference(payload as OptimizationRunDetail);
+    } catch (error) { setReferenceError(error instanceof Error ? error.message : "No se pudo iniciar la referencia."); }
+    finally { setStartingReference(false); }
+  };
+
   const startOptimization = async () => {
     const term = overview?.contract_terms.find((item) => termKey(item) === selectedTerm);
     if (!term) return;
     setIsStarting(true);
     setError(null);
     try {
-      const response = await fetch(`${apiBaseUrl}/production-optimization/runs`, {
+      const response = await authenticatedFetch(`${apiBaseUrl}/production-optimization/runs`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ scenario, contract_code: term.contract_code, flexibility: term.flexibility }),
@@ -148,6 +199,7 @@ export function ProductionOptimizationModule() {
       <span className="module-status available"><span className="connection-dot" />Operativo</span>
     </section>
 
+    {!canEdit && <section className="data-caveat"><div><strong>Acceso de consulta</strong><p>Solo un administrador puede iniciar optimizaciones o referencias.</p></div></section>}
     {overview && <section className="active-source-strip"><Database size={17} /><div><small>Dataset activo</small><strong>{overview.dataset.original_filename}</strong></div><span>{overview.dataset.version}</span><span>Modelo {overview.assumptions.model_type}</span><button type="button" onClick={loadOverview} disabled={isLoading} aria-label="Actualizar módulo"><RefreshCw size={16} className={isLoading ? "is-spinning" : ""} /></button></section>}
 
     {error && <section className="resource-state error"><AlertTriangle size={24} /><div><strong>No se pudo completar la operación</strong><p>{error}</p></div><button type="button" onClick={loadOverview}>Reintentar</button></section>}
@@ -155,17 +207,18 @@ export function ProductionOptimizationModule() {
 
     {overview && <>
       <section className="optimization-config">
-        <div className="optimization-config-copy"><p className="eyebrow">Configuración de corrida</p><h2>Maximizar margen total modelado</h2><p>Ingresos contractuales y opcionales menos producto, máquina regular, horas extra e inventario.</p><div className="optimization-rules"><span><CheckCircle2 size={14} />Contrato obligatorio</span><span><TrendingUp size={14} />Mercado opcional</span><span><Layers3 size={14} />Lotes mínimos</span></div></div>
+        <div className="optimization-config-copy"><p className="eyebrow">Configuración de corrida</p><h2>Maximizar margen total modelado</h2><p>Ingresos contractuales y opcionales menos producto, máquina regular, tiempo extraordinario e inventario.</p><div className="optimization-rules"><span><CheckCircle2 size={14} />Contrato obligatorio</span><span><TrendingUp size={14} />Mercado opcional</span><span><Layers3 size={14} />Lotes mínimos</span></div></div>
         <div className="optimization-controls">
           <label>Escenario<select value={scenario} onChange={(event) => setScenario(Number(event.target.value))}>{overview.scenarios.map((item) => <option value={item.scenario} key={item.scenario}>Escenario {item.scenario} · prob. {percent(numeric(item.normalized_probability) * 100)}</option>)}</select></label>
           <label>Condición contractual<select value={selectedTerm} onChange={(event) => setSelectedTerm(event.target.value)}>{overview.contract_terms.map((item) => <option value={termKey(item)} key={termKey(item)}>{item.contract_code} · flex. {percent(numeric(item.flexibility) * 100)} · desc. {percent(numeric(item.discount) * 100)}</option>)}</select></label>
-          <button type="button" className="optimization-run-button" onClick={startOptimization} disabled={isStarting || Boolean(isWorking)}>{isStarting || isWorking ? <RefreshCw size={17} className="is-spinning" /> : <Play size={17} fill="currentColor" />}{isWorking ? "Optimizando…" : "Ejecutar optimización"}</button>
+          <button type="button" className="optimization-run-button" onClick={startOptimization} disabled={!canEdit || isStarting || Boolean(isWorking)}>{isStarting || isWorking ? <RefreshCw size={17} className="is-spinning" /> : <Play size={17} fill="currentColor" />}{isWorking ? "Optimizando…" : "Ejecutar optimización"}</button>
         </div>
       </section>
 
-      <section className="optimization-assumption"><BadgeDollarSign size={18} /><p><strong>Resultados en USD.</strong> La moneda es un supuesto del proyecto. Tiempos y capacidades conservan su escala compatible de origen, cuya unidad física no está confirmada.</p><span>HiGHS + Pyomo</span></section>
+      <section className="optimization-assumption"><BadgeDollarSign size={18} /><p><strong>Resultados en USD.</strong> La moneda es un supuesto del proyecto. La capacidad regular y extraordinaria de cada máquina se mantiene constante con los valores del primer periodo. La unidad física de tiempo no está confirmada.</p><span>HiGHS + Pyomo</span></section>
 
       {run && <RunStatus run={run} />}
+      {run?.status === "succeeded" && run.input_snapshot.capacity_policy !== "first_period_constant_per_machine" && <section className="data-caveat"><AlertTriangle size={18} /><div><strong>Corrida anterior</strong><p>Esta ejecución no registra la política actual de capacidad constante. Sus resultados pueden usar disponibilidades variables; vuelve a optimizar para aplicar la regla vigente.</p></div></section>}
 
       {run?.status === "succeeded" && <>
         <section className="resource-metric-grid optimization-metrics">
@@ -175,19 +228,43 @@ export function ProductionOptimizationModule() {
           <OptimizationMetric icon={<Gauge size={19} />} label="Máxima utilización" value={percent(summary.max_machine_utilization_pct)} detail="Capacidad regular + extra" />
         </section>
 
+        <RunExplanation run={run} />
+
+        {run.input_snapshot.plan_type !== "contract_only" && <section className="optimization-panel">
+          <div className="optimization-panel-heading"><div><p className="eyebrow">Comparación simulada</p><h2>Plan de referencia: solo contratos</h2></div></div>
+          <p>La referencia cumple los mismos contratos y minimiza sus costos sin aceptar ventas opcionales. Es una política simulada, no una operación histórica.</p>
+          <button type="button" className="optimization-run-button" onClick={startReference} disabled={!canEdit || startingReference || Boolean(reference && ["queued", "running"].includes(reference.status))}>{startingReference ? "Iniciando…" : "Calcular referencia"}</button>
+          {referenceError && <p role="alert">{referenceError}</p>}
+          {reference && reference.input_snapshot.reference_for_run_id === run.id && <>
+            {reference.status === "failed" && <p role="alert">La referencia no pudo resolverse: {reference.error_message}</p>}
+            {["queued", "running"].includes(reference.status) && <p>Calculando referencia…</p>}
+            {reference.status === "succeeded" && <>
+              <div className="resource-table optimization-table"><table><thead><tr><th>Indicador</th><th>Solo contratos</th><th>Plan optimizado</th></tr></thead><tbody>
+                <tr><td>Margen modelado</td><td>{usd(reference.result_summary.modeled_margin)}</td><td>{usd(summary.modeled_margin)}</td></tr>
+                <tr><td>Producción</td><td>{number(reference.result_summary.total_production)}</td><td>{number(summary.total_production)}</td></tr>
+                <tr><td>Ventas contractuales</td><td>{number(reference.result_summary.contract_demand_fulfilled)}</td><td>{number(summary.contract_demand_fulfilled)}</td></tr>
+                <tr><td>Ventas opcionales</td><td>{number(reference.result_summary.non_contract_sales_accepted)}</td><td>{number(summary.non_contract_sales_accepted)}</td></tr>
+                <tr><td>Utilización máxima</td><td>{percent(reference.result_summary.max_machine_utilization_pct)}</td><td>{percent(summary.max_machine_utilization_pct)}</td></tr>
+              </tbody></table></div>
+              <p>Diferencia de margen: <strong>{usd(numeric(summary.modeled_margin) - numeric(reference.result_summary.modeled_margin))}</strong>. {numeric(reference.result_summary.modeled_margin) > 0 ? `Variación relativa: ${percent((numeric(summary.modeled_margin) - numeric(reference.result_summary.modeled_margin)) / numeric(reference.result_summary.modeled_margin) * 100)}.` : "No se calcula variación relativa porque el margen de referencia no es positivo."}</p>
+              <p>Corrida optimizada: {run.id} · Referencia: {reference.id}. Residuo máximo: {number(reference.result_summary.max_constraint_violation, 6)} (tolerancia {number(reference.result_summary.validation_tolerance, 6)}).</p>
+            </>}
+          </>}
+        </section>}
+
         <section className="optimization-results-grid">
           <article className="optimization-panel optimization-chart-panel"><div className="optimization-panel-heading"><div><p className="eyebrow">Plan agregado</p><h2>Producción, ventas e inventario por periodo</h2></div><span>Escenario {run.scenario}</span></div><div className="optimization-chart"><ResponsiveContainer width="100%" height="100%"><ComposedChart data={periods} margin={{ top: 10, right: 20, left: 0, bottom: 0 }}><CartesianGrid stroke="#e9edf3" strokeDasharray="3 3" /><XAxis dataKey="period" tick={{ fontSize: 10, fill: "#77869a" }} /><YAxis tick={{ fontSize: 9, fill: "#77869a" }} tickFormatter={(value) => number(value, 0)} /><Tooltip formatter={(value) => number(value as number, 0)} /><Legend wrapperStyle={{ fontSize: "10px" }} /><Bar dataKey="contract" name="Contrato" stackId="sales" fill="#315fba" /><Bar dataKey="optional" name="No contractual" stackId="sales" fill="#31b39c" /><Line type="monotone" dataKey="production" name="Producción" stroke="#e18b2d" strokeWidth={2.2} dot={{ r: 2 }} /><Line type="monotone" dataKey="inventory" name="Inventario final" stroke="#8a63c4" strokeWidth={1.8} dot={{ r: 2 }} /></ComposedChart></ResponsiveContainer></div></article>
-          <article className="optimization-panel cost-breakdown"><div className="optimization-panel-heading"><div><p className="eyebrow">Función objetivo</p><h2>Desglose económico</h2></div><span>USD</span></div><CostRow label="Ingreso contractual" value={summary.contract_revenue} positive /><CostRow label="Ingreso no contractual" value={summary.non_contract_revenue} positive /><CostRow label="Costo de producto" value={summary.product_cost} /><CostRow label="Máquina regular" value={summary.regular_machine_cost} /><CostRow label="Horas extra" value={summary.overtime_machine_cost} /><CostRow label="Inventario" value={summary.holding_cost} /><div className="cost-total"><span>Margen resultante</span><strong>{usd(summary.modeled_margin)}</strong></div></article>
+          <article className="optimization-panel cost-breakdown"><div className="optimization-panel-heading"><div><p className="eyebrow">Función objetivo</p><h2>Desglose económico</h2></div><span>USD</span></div><CostRow label="Ingreso contractual" value={summary.contract_revenue} positive /><CostRow label="Ingreso no contractual" value={summary.non_contract_revenue} positive /><CostRow label="Costo de producto" value={summary.product_cost} /><CostRow label="Máquina regular" value={summary.regular_machine_cost} /><CostRow label="Tiempo extraordinario" value={summary.overtime_machine_cost} /><CostRow label="Inventario" value={summary.holding_cost} /><div className="cost-total"><span>Margen resultante</span><strong>{usd(summary.modeled_margin)}</strong></div></article>
         </section>
 
         <section className="optimization-panel"><div className="optimization-panel-heading"><div><p className="eyebrow">Decisiones del modelo</p><h2>Plan por producto y periodo</h2></div><span>{run.product_plans.length} registros</span></div><div className="resource-table optimization-table"><table><thead><tr><th>Periodo</th><th>Producto</th><th>Producción</th><th>Contrato</th><th>No contractual</th><th>Inventario final</th><th>Ingreso total</th></tr></thead><tbody>{run.product_plans.map((item) => <tr key={`${item.product_code}-${item.period}`}><td>{item.period}</td><td><span className="table-code">{item.product_code}</span></td><td>{number(item.production, 0)}</td><td>{number(item.contract_demand, 0)}</td><td>{number(item.non_contract_sales, 0)}</td><td>{number(item.ending_inventory, 0)}</td><td>{usd(numeric(item.contract_revenue) + numeric(item.non_contract_revenue))}</td></tr>)}</tbody></table></div></section>
 
-        <section className="optimization-panel"><div className="optimization-panel-heading"><div><p className="eyebrow">Capacidad crítica</p><h2>Mayores utilizaciones de máquina</h2></div><span>Top 12</span></div><div className="resource-table optimization-table"><table><thead><tr><th>Máquina</th><th>Periodo</th><th>Uso regular</th><th>Uso extra</th><th>Utilización</th><th>Costo</th></tr></thead><tbody>{bottlenecks.map((item) => <tr key={`${item.machine_code}-${item.period}`}><td><span className="table-code">{item.machine_code}</span></td><td>{item.period}</td><td>{number(item.regular_used)}</td><td>{number(item.overtime_used)}</td><td><span className={`utilization-pill ${numeric(item.utilization_pct) >= 90 ? "critical" : ""}`}>{percent(item.utilization_pct)}</span></td><td>{usd(item.machine_cost)}</td></tr>)}</tbody></table></div></section>
+        <section className="optimization-panel"><div className="optimization-panel-heading"><div><p className="eyebrow">Uso de capacidad</p><h2>Mayores utilizaciones de máquina</h2></div><span>Top 12</span></div><div className="resource-table optimization-table"><table><thead><tr><th>Máquina</th><th>Periodo</th><th>Uso regular</th><th>Uso extra</th><th>Utilización</th><th>Costo</th></tr></thead><tbody>{bottlenecks.map((item) => <tr key={`${item.machine_code}-${item.period}`}><td><span className="table-code">{item.machine_code}</span></td><td>{item.period}</td><td>{number(item.regular_used)}</td><td>{number(item.overtime_used)}</td><td><span className={`utilization-pill ${numeric(item.utilization_pct) >= 90 ? "critical" : ""}`}>{percent(item.utilization_pct)}</span></td><td>{usd(item.machine_cost)}</td></tr>)}</tbody></table></div></section>
       </>}
 
-      <section className="optimization-panel run-history"><div className="optimization-panel-heading"><div><p className="eyebrow">Trazabilidad</p><h2>Ejecuciones recientes</h2></div><span>{overview.recent_runs.length}</span></div><div className="run-list">{overview.recent_runs.length ? overview.recent_runs.map((item) => <button type="button" className={run?.id === item.id ? "selected" : ""} key={item.id} onClick={() => loadRun(item.id)}><span className={`run-dot ${item.status}`} /><div><strong>Escenario {item.scenario} · {item.contract_code} {percent(numeric(item.flexibility) * 100)}</strong><small>{date(item.created_at)} · {item.solver_name}{item.solver_version ? ` ${item.solver_version}` : ""}</small></div><b>{statusLabel(item.status)}</b></button>) : <p>No hay ejecuciones guardadas.</p>}</div></section>
+      <section className="optimization-panel run-history"><div className="optimization-panel-heading"><div><p className="eyebrow">Trazabilidad</p><h2>Ejecuciones recientes</h2></div><span>{overview.recent_runs.length}</span></div><div className="run-list">{overview.recent_runs.length ? overview.recent_runs.map((item) => <button type="button" className={run?.id === item.id ? "selected" : ""} key={item.id} onClick={() => loadRun(item.id)}><span className={`run-dot ${item.status}`} /><div><strong>{item.result_summary.plan_type === "contract_only" ? "Referencia · " : ""}Escenario {item.scenario} · {item.contract_code} {percent(numeric(item.flexibility) * 100)}</strong><small>{date(item.created_at)} · {item.solver_name}{item.solver_version ? ` ${item.solver_version}` : ""}</small></div><b>{statusLabel(item.status)}</b></button>) : <p>No hay ejecuciones guardadas.</p>}</div></section>
 
-      <section className="data-caveat"><AlertTriangle size={18} /><div><strong>Resultado de planificación, no ejecución histórica</strong><p>El plan es óptimo para el escenario y los supuestos seleccionados. No demuestra producción ni utilidad real. La condición elegida ({selectedContractTerm?.contract_code ?? "—"}) solo aplica su descuento; la demanda contractual continúa siendo obligatoria.</p></div></section>
+      <section className="data-caveat"><AlertTriangle size={18} /><div><strong>Resultado de planificación, no ejecución histórica</strong><p>El plan es óptimo para el escenario y los supuestos seleccionados. No demuestra producción ni utilidad real. La condición de esta ejecución ({run?.contract_code ?? selectedContractTerm?.contract_code ?? "—"}) solo aplica su descuento; la demanda contractual continúa siendo obligatoria.</p></div></section>
     </>}
   </div>;
 }
@@ -198,13 +275,13 @@ function OptimizationMetric({ icon, label, value, detail }: { icon: React.ReactN
 
 function RunStatus({ run }: { run: OptimizationRunDetail }) {
   const working = ["queued", "running"].includes(run.status);
-  if (run.status === "succeeded") return <section className="optimization-run-state success"><CheckCircle2 size={20} /><div><strong>Solución óptima guardada</strong><p>HiGHS {run.solver_version} · objetivo {usd(run.objective_value)} · finalizada {run.finished_at ? date(run.finished_at) : "—"}</p></div><span>Óptimo</span></section>;
+  if (run.status === "succeeded") return <section className="optimization-run-state success"><CheckCircle2 size={20} /><div><strong>{run.input_snapshot.plan_type === "contract_only" ? "Referencia de solo contratos guardada" : "Solución óptima guardada"}</strong><p>HiGHS {run.solver_version} · objetivo {usd(run.objective_value)} · finalizada {run.finished_at ? date(run.finished_at) : "—"}</p></div><span>Óptimo</span></section>;
   if (run.status === "failed") return <section className="optimization-run-state failed"><AlertTriangle size={20} /><div><strong>La ejecución no pudo completarse</strong><p>{run.error_message ?? "El solver no produjo una solución."}</p></div><span>{run.error_code ?? "Error"}</span></section>;
   return <section className="optimization-run-state working"><RefreshCw size={20} className={working ? "is-spinning" : ""} /><div><strong>{run.phase === "solving" ? "Resolviendo el modelo MILP" : "Preparando la optimización"}</strong><p>La tarea continúa en el worker. Puedes navegar y volver a este módulo.</p></div><span>{statusLabel(run.status)}</span></section>;
 }
 
-function CostRow({ label, value, positive = false }: { label: string; value: OptimizationNumeric | string | undefined; positive?: boolean }) {
-  return <div className="cost-row"><span>{label}</span><strong className={positive ? "positive-value" : ""}>{positive ? "+" : "−"}{usd(value as OptimizationNumeric)}</strong></div>;
+function CostRow({ label, value, positive = false }: { label: string; value: OptimizationNumeric | string | null | undefined; positive?: boolean }) {
+  return <div className="cost-row"><span>{label}</span><strong className={positive ? "positive-value" : ""}>{positive ? "+" : "−"}{usd(value as OptimizationNumeric | null | undefined)}</strong></div>;
 }
 
 function statusLabel(status: string) {

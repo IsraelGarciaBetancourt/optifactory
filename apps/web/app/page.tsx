@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Cable, ChevronRight, Menu, Settings2, X, LogOut, Loader2 } from "lucide-react";
 
+import { ContextModule, ModelModule } from "./components/ContextModelModule";
 import { EtlModule } from "./components/EtlModule";
 import { DemandSalesModule } from "./components/DemandSalesModule";
 import { EconomicAnalysisModule } from "./components/EconomicAnalysisModule";
@@ -10,6 +11,8 @@ import { ModulePlaceholder } from "./components/ModulePlaceholder";
 import { MachineryPlanningModule } from "./components/MachineryPlanningModule";
 import { InventoryModule } from "./components/InventoryModule";
 import { ProductsMachineryModule } from "./components/ProductsMachineryModule";
+import { FactoryVisualizationModule } from "./components/FactoryVisualizationModule";
+import { ScenarioReportsModule } from "./components/ScenarioReportsModule";
 import { ProductionOptimizationModule } from "./components/ProductionOptimizationModule";
 import { LoginPage } from "./components/LoginPage";
 import { useAuth } from "./lib/auth-context";
@@ -18,7 +21,7 @@ import { modules } from "./lib/modules";
 export default function Home() {
   const { isLoading, isAuthenticated, user, logout } = useAuth();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [activeModule, setActiveModule] = useState("etl");
+  const [activeModule, setActiveModule] = useState("context");
   const active = modules.find((module) => module.id === activeModule) ?? modules[0];
 
   const selectModule = (id: string) => {
@@ -90,7 +93,7 @@ export default function Home() {
       </header>
 
       <div className="dashboard-content">
-        {active.id === "etl" ? <EtlModule /> : active.id === "products" ? <ProductsMachineryModule /> : active.id === "demand" ? <DemandSalesModule /> : active.id === "costs" ? <EconomicAnalysisModule /> : active.id === "optimization" ? <ProductionOptimizationModule /> : active.id === "planning" ? <MachineryPlanningModule /> : active.id === "inventory" ? <InventoryModule /> : <ModulePlaceholder module={active} />}
+        {active.id === "context" ? <ContextModule onNavigate={selectModule} /> : active.id === "model" ? <ModelModule /> : active.id === "etl" ? <EtlModule /> : active.id === "products" ? <ProductsMachineryModule /> : active.id === "demand" ? <DemandSalesModule /> : active.id === "costs" ? <EconomicAnalysisModule /> : active.id === "optimization" ? <ProductionOptimizationModule /> : active.id === "planning" ? <MachineryPlanningModule /> : active.id === "inventory" ? <InventoryModule /> : active.id === "simulation" ? <FactoryVisualizationModule /> : active.id === "scenarios" ? <ScenarioReportsModule key="scenarios" mode="scenarios" /> : active.id === "reports" ? <ScenarioReportsModule key="reports" mode="reports" /> : <ModulePlaceholder module={active} />}
       </div>
     </section>
   </main>;

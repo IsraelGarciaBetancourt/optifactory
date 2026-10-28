@@ -1,5 +1,7 @@
 "use client";
 
+import { authenticatedFetch } from "../lib/api";
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import {
@@ -63,7 +65,7 @@ export function EconomicAnalysisModule() {
   const loadEconomicData = useCallback(async () => {
     setIsLoading(true);
     try {
-      const response = await fetch(`${apiBaseUrl}/economic-analysis/overview`, { cache: "no-store" });
+      const response = await authenticatedFetch(`${apiBaseUrl}/economic-analysis/overview`, { cache: "no-store" });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.detail ?? "No se pudo consultar el análisis económico.");
       const overview = payload as EconomicAnalysisOverview;

@@ -8,6 +8,7 @@ export type InventoryRun = {
   objective_value: InventoryNumeric;
   solver_name: string;
   solver_version: string | null;
+  capacity_policy: string | null;
   created_at: string;
   finished_at: string | null;
 };

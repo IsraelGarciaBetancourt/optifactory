@@ -82,7 +82,9 @@ cumplirse completamente. La demanda no contractual es una decisión del modelo.
    = capacidad regular usada + capacidad extraordinaria usada
    ```
 
-   Cada uso queda limitado por la capacidad importada.
+   Cada uso queda limitado por la capacidad constante por máquina: se toma el
+  valor regular y extraordinario del primer periodo del archivo y se aplica a
+  todos los periodos. Los valores originales permanecen en el dataset.
 
 5. **Lote mínimo**
 
@@ -184,8 +186,20 @@ La pantalla permite:
 
 ## 9. Validación con `Data_Short.xlsx`
 
-Se resolvieron los seis escenarios usando `QF`, flexibilidad `0.10` y descuento
-`0.30`:
+Con la capacidad constante del primer periodo, `QF`, flexibilidad `0.10` y
+  descuento `0.30`, los márgenes obtenidos son:
+
+| Escenario | Margen modelado USD |
+|---:|---:|
+| 1 | 39,534.66 |
+| 2 | -11,116.32 |
+| 3 | 121,335.68 |
+| 4 | -69,522.26 |
+| 5 | 65,366.31 |
+| 6 | 76,273.18 |
+
+**Resultados históricos del modelo anterior**, que utilizaba los valores de
+capacidad variables del archivo por periodo (no corresponden al modelo actual):
 
 | Escenario | Cumplimiento contractual | Demanda opcional atendida | Máxima utilización | Margen modelado USD |
 |---:|---:|---:|---:|---:|
@@ -201,8 +215,9 @@ el contrato es obligatorio y puede causar una pérdida modelada. El solver
 optimiza la parte controlable y no incumple el contrato para fabricar un
 resultado artificialmente positivo.
 
-### Análisis del escenario 4
+### Análisis histórico del escenario 4
 
+Las siguientes cifras corresponden al modelo anterior con capacidad variable.
 La corrida observada en la interfaz usa `QF`, flexibilidad `10%` y descuento
 `30%`. Su resultado se explica así:
 
@@ -293,3 +308,31 @@ etiquetas oficiales de “optimista” o “pesimista”.
 
 Los resultados persistidos alimentarán los módulos 06 (maquinaria), 07
 (inventario), 08 (escenarios), 09 (simulación 3D) y 10 (reportes).
+
+## 10. Comparación y explicación de una corrida
+
+Las ejecuciones nuevas guardan en `input_snapshot` los coeficientes efectivos
+utilizados, su huella SHA-256, el hash del código del modelo, la huella del
+archivo original, las versiones de Pyomo y HiGHS y las opciones del solver.
+Una ejecución anterior sin estos datos debe repetirse antes de generar una
+referencia. Esto no convierte el archivo original en datos históricos reales.
+
+Desde una ejecución optimizada completa se puede crear una referencia «solo
+contratos». Fija todas las ventas no contractuales en cero y optimiza el mismo
+objetivo con los mismos coeficientes y restricciones; como el ingreso
+contractual es fijo, esto minimiza el costo del plan contractual. La referencia
+queda vinculada al `run_id` de origen y se ejecuta asíncronamente. Se rechaza
+si cambió el código del modelo o la versión del solver/Pyomo. En el worker se
+verifica nuevamente la huella de los coeficientes antes de resolver.
+
+La comparación es entre dos políticas simuladas y no acredita una mejora
+histórica. Se muestra diferencia relativa solo si el margen base es positivo.
+Antes de persistir cualquiera de las dos soluciones se comprueban restricciones,
+límites e integridad de las variables con tolerancia absoluta de 0.001; el
+residuo máximo se guarda con la corrida. La explicación visual usa datos y
+resultados de la misma ejecución para mostrar balances, carga de máquina,
+ingresos y costos; las cifras visuales pueden diferir por redondeo.
+
+La API autenticada recibe `POST /api/v1/production-optimization/runs/{id}/reference`
+y devuelve una corrida encolada, consultable mediante el endpoint de detalle
+habitual. Tras actualizar el backend hay que reiniciar API y worker Celery.

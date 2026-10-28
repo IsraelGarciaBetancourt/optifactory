@@ -1,4 +1,4 @@
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .api.v1 import (
@@ -11,6 +11,7 @@ from .api.v1 import (
     production_optimization_router,
     production_resources_router,
 )
+from .api.deps import get_current_user
 from .config import get_settings
 
 settings = get_settings()
@@ -23,13 +24,13 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(auth_router, prefix="/api/v1")
-app.include_router(dataset_imports_router, prefix="/api/v1")
-app.include_router(production_resources_router, prefix="/api/v1")
-app.include_router(commercial_data_router, prefix="/api/v1")
-app.include_router(economic_analysis_router, prefix="/api/v1")
-app.include_router(production_optimization_router, prefix="/api/v1")
-app.include_router(machinery_planning_router, prefix="/api/v1")
-app.include_router(inventory_router, prefix="/api/v1")
+app.include_router(dataset_imports_router, prefix="/api/v1", dependencies=[Depends(get_current_user)])
+app.include_router(production_resources_router, prefix="/api/v1", dependencies=[Depends(get_current_user)])
+app.include_router(commercial_data_router, prefix="/api/v1", dependencies=[Depends(get_current_user)])
+app.include_router(economic_analysis_router, prefix="/api/v1", dependencies=[Depends(get_current_user)])
+app.include_router(production_optimization_router, prefix="/api/v1", dependencies=[Depends(get_current_user)])
+app.include_router(machinery_planning_router, prefix="/api/v1", dependencies=[Depends(get_current_user)])
+app.include_router(inventory_router, prefix="/api/v1", dependencies=[Depends(get_current_user)])
 
 
 @app.get("/health", tags=["system"])

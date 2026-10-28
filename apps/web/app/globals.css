@@ -174,3 +174,17 @@ button, a { font:inherit; } button { cursor:pointer; }
   .login-form-header h2 { font-size:22px; }
 }
 
+
+.scenario-inputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin: 16px 0; }
+.scenario-inputs label { display: flex; flex-direction: column; gap: 5px; color: #344a63; font-size: 12px; font-weight: 600; }
+.scenario-inputs input { border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px; color: #273b52; }
+
+.factory-controls { display:flex; flex-wrap:wrap; gap:16px; margin:12px 0; }
+.factory-controls label { display:flex; flex-direction:column; gap:5px; font-size:12px; }
+.factory-controls select { padding:7px; max-width:320px; }
+.factory-scene { display:grid; grid-template-columns:repeat(auto-fit, minmax(115px, 1fr)); gap:20px; padding:22px; background:linear-gradient(160deg, #edf3f7, #d8e5e9); border-radius:12px; perspective:900px; }
+.factory-machine { border:1px solid #b5c4d0; border-radius:7px; color:#385064; background:#e6edf2; box-shadow:5px 7px 0 #a8bac7; display:flex; min-height:75px; flex-direction:column; align-items:center; justify-content:center; gap:7px; transform:rotateX(8deg); cursor:pointer; }
+.factory-machine.compatible { color:#0f6257; background:#c7eee5; border-color:#52ae9e; box-shadow:5px 7px 0 #76b8ac; }
+.factory-machine.selected { outline:3px solid #215d9c; outline-offset:2px; }
+.factory-machine span { font-size:11px; }
+.factory-machine meter { width: 75%; height: 7px; }

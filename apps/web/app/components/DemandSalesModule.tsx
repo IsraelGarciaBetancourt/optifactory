@@ -1,5 +1,7 @@
 "use client";
 
+import { authenticatedFetch } from "../lib/api";
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import {
@@ -59,7 +61,7 @@ export function DemandSalesModule() {
   const loadCommercialData = useCallback(async () => {
     setIsLoading(true);
     try {
-      const response = await fetch(`${apiBaseUrl}/commercial-data/overview`, { cache: "no-store" });
+      const response = await authenticatedFetch(`${apiBaseUrl}/commercial-data/overview`, { cache: "no-store" });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.detail ?? "No se pudieron consultar la demanda y las ventas.");
       const overview = payload as CommercialDataOverview;

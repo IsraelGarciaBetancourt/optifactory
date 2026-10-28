@@ -1,5 +1,7 @@
 "use client";
 
+import { authenticatedFetch } from "../lib/api";
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import {
@@ -43,7 +45,7 @@ export function ProductsMachineryModule() {
   const loadResources = useCallback(async () => {
     setIsLoading(true);
     try {
-      const response = await fetch(`${apiBaseUrl}/production-resources/overview`, { cache: "no-store" });
+      const response = await authenticatedFetch(`${apiBaseUrl}/production-resources/overview`, { cache: "no-store" });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.detail ?? "No se pudieron consultar los recursos productivos.");
       const overview = payload as ProductionResourcesOverview;
@@ -69,9 +71,12 @@ export function ProductsMachineryModule() {
 
   const capacityRows = useMemo(() => {
     if (!data) return [];
-    return data.machines.flatMap((machine) => machine.capacities
-      .filter((capacity) => periodFilter === "all" || capacity.period === Number(periodFilter))
-      .map((capacity) => ({ machine_code: machine.machine_code, ...capacity })));
+    return data.machines.flatMap((machine) => {
+      const first = machine.capacities.find((capacity) => capacity.period === data.periods[0]);
+      if (!first) return [];
+      return data.periods.filter((period) => periodFilter === "all" || period === Number(periodFilter))
+        .map((period) => ({ machine_code: machine.machine_code, period, regular_time: first.regular_time, overtime: first.overtime }));
+    });
   }, [data, periodFilter]);
   const maxCapacity = Math.max(1, ...capacityRows.map((item) => numeric(item.regular_time) + numeric(item.overtime)));
 
@@ -102,7 +107,7 @@ export function ProductsMachineryModule() {
       <section className="resource-tabs" aria-label="Secciones del módulo">
         <button type="button" className={activeTab === "products" ? "active" : ""} onClick={() => selectTab("products")}><PackageSearch size={17} />Productos y rutas</button>
         <button type="button" className={activeTab === "machines" ? "active" : ""} onClick={() => selectTab("machines")}><Factory size={17} />Máquinas</button>
-        <button type="button" className={activeTab === "capacity" ? "active" : ""} onClick={() => selectTab("capacity")}><Gauge size={17} />Capacidad por periodo</button>
+        <button type="button" className={activeTab === "capacity" ? "active" : ""} onClick={() => selectTab("capacity")}><Gauge size={17} />Capacidad constante</button>
       </section>
 
       {activeTab !== "capacity" && <label className="resource-search"><Search size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={activeTab === "products" ? "Buscar producto…" : "Buscar máquina…"} /></label>}
@@ -111,7 +116,7 @@ export function ProductsMachineryModule() {
       {activeTab === "machines" && <MachinesView machines={visibleMachines} selected={selectedMachine} onSelect={setSelectedMachineCode} />}
       {activeTab === "capacity" && <CapacityView data={data} rows={capacityRows} periodFilter={periodFilter} maxCapacity={maxCapacity} onPeriodChange={setPeriodFilter} />}
 
-      <section className="data-caveat"><AlertTriangle size={18} /><div><strong>Interpretación de los datos</strong><p>El archivo fuente no confirma la unidad física de tiempos y capacidades. Por eso este módulo conserva los valores originales y no los etiqueta automáticamente como horas, minutos o segundos. Una etapa tampoco se presenta como equivalente a una máquina.</p></div></section>
+      <section className="data-caveat"><AlertTriangle size={18} /><div><strong>Interpretación de los datos</strong><p>La capacidad del modelo se fija por máquina con los valores del primer periodo. Es un supuesto del proyecto; el archivo original conserva disponibilidades variables. La unidad física no está confirmada y una etapa no equivale necesariamente a una máquina.</p></div></section>
     </>}
   </div>;
 }
@@ -135,6 +140,7 @@ function ProductsView({ products, selected, onSelect }: { products: ProductResou
 }
 
 function MachinesView({ machines, selected, onSelect }: { machines: MachineResource[]; selected: MachineResource | undefined; onSelect: (code: string) => void }) {
+  const first = selected?.capacities[0];
   return <section className="resource-browser">
     <aside className="resource-list-panel"><div className="resource-list-heading"><span>Equipos</span><strong>{machines.length} máquinas</strong></div><div className="resource-list">
       {machines.map((machine) => <button type="button" className={selected?.machine_code === machine.machine_code ? "selected" : ""} key={machine.machine_code} onClick={() => onSelect(machine.machine_code)}><span className="resource-code machine"><Factory size={16} /></span><div><strong>{machine.machine_code}</strong><small>{machine.products.length} productos · {machine.capacities.length} periodos</small></div><ChevronRight size={16} /></button>)}
@@ -142,9 +148,10 @@ function MachinesView({ machines, selected, onSelect }: { machines: MachineResou
     </div></aside>
     <div className="resource-detail-panel">{selected ? <>
       <div className="resource-detail-heading"><div><p className="eyebrow">Ficha de equipo</p><h2>Máquina {selected.machine_code}</h2></div><span><CheckCircle2 size={14} />Disponible en dataset</span></div>
-      <div className="machine-summary"><article><small>Capacidad regular total</small><strong>{formatNumber(selected.total_regular_time)}</strong><span>unidad original</span></article><article><small>Capacidad extra total</small><strong>{formatNumber(selected.total_overtime)}</strong><span>unidad original</span></article><article><small>Productos asociados</small><strong>{selected.products.length}</strong><span>compatibilidades</span></article></div>
+      <div className="machine-summary"><article><small>Capacidad regular por periodo</small><strong>{first ? formatNumber(first.regular_time) : "Sin dato"}</strong><span>unidad original</span></article><article><small>Capacidad extra por periodo</small><strong>{first ? formatNumber(first.overtime) : "Sin dato"}</strong><span>unidad original</span></article><article><small>Productos asociados</small><strong>{selected.products.length}</strong><span>compatibilidades</span></article></div>
       <section className="detail-block"><div className="detail-block-heading"><div><PackageSearch size={18} /><span><strong>Productos procesables</strong><small>Tiempo por producto y máquina</small></span></div></div><div className="machine-products">{selected.products.map((product) => <article key={product.product_code}><span>{product.product_code}</span><div><small>Tiempo de proceso</small><strong>{product.production_time === null ? "Sin valor" : formatNumber(product.production_time, 6)}</strong></div></article>)}</div></section>
-      <section className="detail-block"><div className="detail-block-heading"><div><Clock3 size={18} /><span><strong>Capacidad mensual</strong><small>Regular y extraordinaria</small></span></div><b>{selected.capacities.length} periodos</b></div><div className="resource-table compact"><table><thead><tr><th>Periodo</th><th>Regular</th><th>Extra</th><th>Total</th></tr></thead><tbody>{selected.capacities.map((capacity) => <tr key={capacity.period}><td>Periodo {capacity.period}</td><td>{formatNumber(capacity.regular_time)}</td><td>{formatNumber(capacity.overtime)}</td><td><strong>{formatNumber(numeric(capacity.regular_time) + numeric(capacity.overtime))}</strong></td></tr>)}</tbody></table></div></section>
+      <section className="detail-block"><div className="detail-block-heading"><div><Clock3 size={18} /><span><strong>Capacidad constante aplicada</strong><small>Valores del primer periodo; fuente variable disponible abajo</small></span></div><b>{selected.capacities.length} periodos</b></div><div className="resource-table compact"><table><thead><tr><th>Periodo</th><th>Regular</th><th>Extra</th><th>Total</th></tr></thead><tbody>{selected.capacities.map((capacity) => <tr key={capacity.period}><td>Periodo {capacity.period}</td><td>{first ? formatNumber(first.regular_time) : "Sin dato"}</td><td>{first ? formatNumber(first.overtime) : "Sin dato"}</td><td><strong>{first ? formatNumber(numeric(first.regular_time) + numeric(first.overtime)) : "Sin dato"}</strong></td></tr>)}</tbody></table></div></section>
+      <details className="detail-block"><summary>Ver disponibilidades originales del Excel</summary><p>Estos valores del archivo varían por periodo; el modelo actual utiliza los del primer periodo.</p><div className="resource-table compact"><table><thead><tr><th>Periodo</th><th>Regular original</th><th>Extra original</th></tr></thead><tbody>{selected.capacities.map((item) => <tr key={item.period}><td>{item.period}</td><td>{formatNumber(item.regular_time)}</td><td>{formatNumber(item.overtime)}</td></tr>)}</tbody></table></div></details>
     </> : <div className="detail-empty"><Factory size={28} /><strong>Selecciona una máquina</strong></div>}</div>
   </section>;
 }
@@ -153,8 +160,8 @@ function CapacityView({ data, rows, periodFilter, maxCapacity, onPeriodChange }:
   const regularTotal = rows.reduce((total, row) => total + numeric(row.regular_time), 0);
   const overtimeTotal = rows.reduce((total, row) => total + numeric(row.overtime), 0);
   return <section className="capacity-panel">
-    <div className="capacity-heading"><div><p className="eyebrow">Disponibilidad productiva</p><h2>Capacidad por máquina y periodo</h2><p>Estos valores representan disponibilidad declarada, no utilización real ni carga optimizada.</p></div><label>Periodo<select value={periodFilter} onChange={(event) => onPeriodChange(event.target.value)}><option value="all">Todos los periodos</option>{data.periods.map((period) => <option value={period} key={period}>Periodo {period}</option>)}</select></label></div>
-    <div className="capacity-summary"><article><small>Capacidad regular</small><strong>{formatNumber(regularTotal)}</strong></article><article><small>Capacidad extraordinaria</small><strong>{formatNumber(overtimeTotal)}</strong></article><article><small>Capacidad combinada</small><strong>{formatNumber(regularTotal + overtimeTotal)}</strong></article><article><small>Registros mostrados</small><strong>{rows.length}</strong></article></div>
+    <div className="capacity-heading"><div><p className="eyebrow">Disponibilidad productiva</p><h2>Capacidad constante por máquina</h2><p>Se repite la disponibilidad regular y extraordinaria del primer periodo para cada máquina. Es un supuesto del modelo; no implica una cantidad diferente de fábricas. Los datos originales se pueden consultar en la ficha de cada máquina.</p></div><label>Periodo<select value={periodFilter} onChange={(event) => onPeriodChange(event.target.value)}><option value="all">Todos los periodos</option>{data.periods.map((period) => <option value={period} key={period}>Periodo {period}</option>)}</select></label></div>
+    <div className="capacity-summary"><article><small>Capacidad regular acumulada</small><strong>{formatNumber(regularTotal)}</strong></article><article><small>Capacidad extraordinaria acumulada</small><strong>{formatNumber(overtimeTotal)}</strong></article><article><small>Capacidad combinada acumulada</small><strong>{formatNumber(regularTotal + overtimeTotal)}</strong></article><article><small>Registros mostrados</small><strong>{rows.length}</strong></article></div>
     <div className="resource-table capacity-table"><table><thead><tr><th>Máquina</th><th>Periodo</th><th>Capacidad regular</th><th>Capacidad extra</th><th>Composición disponible</th></tr></thead><tbody>{rows.map((row) => { const regular = numeric(row.regular_time); const overtime = numeric(row.overtime); return <tr key={`${row.machine_code}-${row.period}`}><td><span className="table-code">{row.machine_code}</span></td><td>{row.period}</td><td>{formatNumber(regular)}</td><td>{formatNumber(overtime)}</td><td><div className="capacity-bar" aria-label={`Capacidad total ${formatNumber(regular + overtime)}`}><span className="regular" style={{ width: `${(regular / maxCapacity) * 100}%` }} /><span className="overtime" style={{ width: `${(overtime / maxCapacity) * 100}%` }} /></div></td></tr>; })}</tbody></table></div>
     <div className="capacity-legend"><span><i className="regular" />Regular</span><span><i className="overtime" />Extraordinaria</span><small>Unidad original no confirmada</small></div>
   </section>;

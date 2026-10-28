@@ -31,10 +31,14 @@ Los módulos funcionales actuales son:
 - planificación agregada de maquinaria con carga por periodo, capacidad libre,
   uso extraordinario y detección diagnóstica de cuellos de botella.
 - balance de inventarios por producto y periodo, con trazabilidad de entradas,
-  salidas, remanentes y costos de almacenamiento.
+  salidas, remanentes y costos de almacenamiento;
+- comparación con una referencia simulada de solo contratos;
+- experimentos de capacidad, precios y costos con factores uniformes;
+- vista ilustrativa de máquinas y exportación de resultados a Excel y PDF.
 
-La secuenciación detallada por turnos y horas, los escenarios editables, los
-reportes avanzados y el simulador 3D forman parte del alcance posterior.
+La secuenciación detallada por turnos, el análisis avanzado y una simulación
+física de eventos discretos forman parte del alcance posterior. La vista en
+perspectiva disponible es ilustrativa.
 
 ## Arquitectura
 
@@ -188,6 +192,11 @@ registradas para que puedan revisarse.
 
 ## API del módulo ETL
 
+Las rutas de los módulos requieren un token de acceso JWT obtenido mediante
+`POST /api/v1/auth/login`. `/health` y los endpoints de inicio y renovación
+de sesión permanecen públicos. El rol `viewer` puede consultar y exportar; solo `admin` puede importar o activar
+datasets e iniciar optimizaciones, referencias y simulaciones.
+
 Con la API ejecutándose, los endpoints principales son:
 
 | Método | Endpoint | Uso |
@@ -203,6 +212,7 @@ Ejemplo de previsualización desde la terminal:
 
 ```bash
 curl -X POST http://localhost:8000/api/v1/datasets/preview \
+  -H "Authorization: Bearer <token_de_acceso>" \
   -F "file=@docs/Data_de_Prueba/Data_Short.xlsx"
 ```
 
@@ -227,6 +237,7 @@ prueba contiene 23 tablas, 1.442 registros de origen y 7 celdas con fórmulas.
 - [`docs/MODULO_06_PLANIFICACION_MAQUINARIA.md`](docs/MODULO_06_PLANIFICACION_MAQUINARIA.md)
 - [`docs/MODULO_07_INVENTARIOS.md`](docs/MODULO_07_INVENTARIOS.md)
 - [`docs/optimization-assumptions.md`](docs/optimization-assumptions.md)
+- [`docs/MODULOS_08_09_10_SIMULACION_REPORTES.md`](docs/MODULOS_08_09_10_SIMULACION_REPORTES.md)
 
 ## Estructura del repositorio
 

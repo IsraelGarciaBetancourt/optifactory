@@ -9,6 +9,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, selectinload
 
 from app.config import get_settings
+from app.api.deps import require_admin
 from app.db.session import get_db
 from app.etl.inspection import WorkbookInspectionError
 from app.etl.service import build_workbook_preview
@@ -104,7 +105,7 @@ def _remove_stored_upload(destination: Path) -> None:
         pass
 
 
-@router.post("/datasets/preview", response_model=DatasetPreviewResponse, status_code=status.HTTP_201_CREATED)
+@router.post("/datasets/preview", dependencies=[Depends(require_admin)], response_model=DatasetPreviewResponse, status_code=status.HTTP_201_CREATED)
 async def preview_dataset_import(file: UploadFile = File(...), db: Session = Depends(get_db)) -> DatasetPreviewResponse:
     import_id, destination, original_filename, total_bytes, sha256 = await _store_upload(file)
     try:
@@ -151,7 +152,7 @@ async def preview_dataset_import(file: UploadFile = File(...), db: Session = Dep
     return DatasetPreviewResponse(import_id=dataset_import.id, original_filename=original_filename, file_size_bytes=total_bytes, **preview)
 
 
-@router.post("/dataset-imports/{import_id}/confirm", response_model=ImportConfirmationResponse, status_code=status.HTTP_202_ACCEPTED)
+@router.post("/dataset-imports/{import_id}/confirm", dependencies=[Depends(require_admin)], response_model=ImportConfirmationResponse, status_code=status.HTTP_202_ACCEPTED)
 def confirm_dataset_import(
     import_id: UUID,
     force_duplicate: bool = Query(default=False),
@@ -342,7 +343,7 @@ def list_datasets(db: Session = Depends(get_db)) -> list[Dataset]:
     return list(db.scalars(select(Dataset).order_by(Dataset.created_at.desc())))
 
 
-@router.post("/datasets/{dataset_id}/activate", response_model=DatasetResponse)
+@router.post("/datasets/{dataset_id}/activate", dependencies=[Depends(require_admin)], response_model=DatasetResponse)
 def activate_dataset(dataset_id: UUID, db: Session = Depends(get_db)) -> Dataset:
     dataset = db.get(Dataset, dataset_id)
     if dataset is None:

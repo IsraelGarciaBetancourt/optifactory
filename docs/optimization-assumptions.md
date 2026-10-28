@@ -8,7 +8,7 @@ formular el modelo matemático.
 
 - **Decisión:** interpretar los valores monetarios como dólares estadounidenses
   (`USD`).
-- **Origen:** decisión del proyecto.
+- **Origen:** decisión del usuario: trabajar en dólares estadounidenses en todo el proyecto.
 - **Limitación:** la fuente original no declara la moneda.
 - **Implementación:** mostrar USD en la interfaz sin alterar los valores
   almacenados ni aplicar conversión.
@@ -59,7 +59,12 @@ ventas_contractuales = demanda_contractual
 
 - Los tiempos de proceso y las capacidades se usan en la misma escala numérica
   del archivo fuente.
-- El modelo aplica `producción × tiempo de proceso <= capacidad disponible`.
+- Desde la decisión del usuario de capacidad constante, se toma la capacidad
+  regular y extraordinaria del primer periodo de cada máquina y se repite en
+  todos los periodos. El valor puede diferir entre máquinas. Esta elección es
+  un supuesto de trabajo, no una medición confirmada de capacidad nominal.
+- El Excel conserva disponibilidades variables y no se modifica. El modelo
+  aplica `producción × tiempo de proceso <= capacidad disponible`.
 - La unidad física no está confirmada; la interfaz no la presenta como horas,
   minutos o segundos.
 
@@ -110,3 +115,23 @@ ventas_contractuales = demanda_contractual
   la solución.
 - No existe una obligación de inventario terminal. Con costo de almacenamiento
   positivo, el modelo puede terminar el horizonte sin remanentes.
+
+## A11 — Personal y preparación de máquinas en el alcance actual
+
+- La fábrica se considera operativa para este caso académico. El modelo no
+  decide cuántas personas contratar ni asigna turnos, y no incluye salarios o
+  capacidad de personal como parámetros separados. Esto no significa que la
+  planta funcione sin trabajadores, que la mano de obra no cueste o que su
+  costo ya esté incluido en otro parámetro: su composición no está confirmada.
+- Si parte del costo de personal fuera fijo e igual para todos los planes
+  comparados, omitirlo no cambiaría cuál tiene el mayor margen, pero sí afectaría
+  el valor de la utilidad total. Si dependiera de la producción, los turnos o
+  las horas extraordinarias, o limitara la capacidad, podría cambiar la decisión.
+- El modelo tiene una activación de lote mínimo, pero no modela costo ni tiempo
+  de preparación o cambio de producto. No se presupone que esos tiempos o costos
+  sean cero en una fábrica real. Si fueran relevantes y existieran datos, se
+  evaluaría una ampliación explícita evitando el doble conteo.
+- Por ahora se mantienen ambas cuestiones fuera del desglose separado, y se
+  informa que el resultado es margen modelado, no utilidad neta completa. La
+  necesidad de incorporar personal o setup puede reconsiderarse con el docente
+  y con datos sustentados.

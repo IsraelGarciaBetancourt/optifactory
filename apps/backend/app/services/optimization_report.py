@@ -1,0 +1,141 @@
+"""Export one persisted run and its own inputs without consulting the active dataset."""
+from io import BytesIO
+from decimal import Decimal
+from typing import Any
+
+from openpyxl import Workbook
+from openpyxl.styles import Font
+from openpyxl.utils import get_column_letter
+
+from app.models.optimization import OptimizationRun
+
+
+def _safe(value: Any) -> Any:
+    if isinstance(value, Decimal):
+        return float(value)
+    if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
+        return "'" + value
+    return value
+
+
+def _flatten(value: Any, path: str = ""):
+    if isinstance(value, dict):
+        for key, item in sorted(value.items()):
+            yield from _flatten(item, f"{path}.{key}" if path else str(key))
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            yield from _flatten(item, f"{path}[{index}]")
+    else:
+        yield path, value
+
+
+def build_optimization_workbook(run: OptimizationRun) -> bytes:
+    if run.status != "succeeded":
+        raise ValueError("Solo se pueden exportar ejecuciones completadas.")
+    workbook = Workbook()
+    summary = workbook.active
+    summary.title = "Resumen"
+    summary.append(["Campo", "Valor"])
+    for key, val in [
+        ("run_id", str(run.id)), ("dataset_id", str(run.dataset_id)), ("escenario", run.scenario),
+        ("contrato", run.contract_code), ("flexibilidad", run.flexibility), ("estado", run.status),
+        ("solver", run.solver_name), ("version_solver", run.solver_version),
+        ("inicio", run.started_at.isoformat() if run.started_at else ""),
+        ("fin", run.finished_at.isoformat() if run.finished_at else ""),
+        ("alcance", "Simulación académica. USD es un supuesto; la unidad de tiempo no está confirmada."),
+        ("fuente_del_caso_de_referencia", "https://data.mendeley.com/datasets/ggfv832bgs/1"),
+    ]:
+        summary.append([_safe(key), _safe(val)])
+    for key, val in sorted(run.result_summary.items()):
+        summary.append([_safe(key), _safe(val)])
+
+    for title, rows, fields in [
+        ("Productos", run.product_plans, ("product_code", "period", "production", "contract_demand", "non_contract_sales", "ending_inventory", "contract_revenue", "non_contract_revenue", "product_cost", "holding_cost")),
+        ("Maquinas", run.machine_plans, ("machine_code", "period", "regular_capacity", "overtime_capacity", "regular_used", "overtime_used", "utilization_pct", "machine_cost")),
+        ("Ventas", run.market_sales, ("product_code", "market_code", "period", "available_demand", "accepted_sales", "unit_price", "revenue")),
+    ]:
+        sheet = workbook.create_sheet(title)
+        sheet.append(list(fields))
+        for row in rows:
+            sheet.append([_safe(getattr(row, field)) for field in fields])
+    inputs = workbook.create_sheet("Entradas")
+    inputs.append(["Parametro", "Valor"])
+    for key, val in _flatten(run.input_snapshot or {}):
+        inputs.append([_safe(key), _safe(val)])
+    for sheet in workbook:
+        sheet.freeze_panes = "A2"
+        for cell in sheet[1]:
+            cell.font = Font(bold=True)
+        for column in range(1, sheet.max_column + 1):
+            sheet.column_dimensions[get_column_letter(column)].width = 24 if column > 1 else 45
+    stream = BytesIO()
+    workbook.save(stream)
+    return stream.getvalue()
+
+
+def build_optimization_pdf(run: OptimizationRun) -> bytes:
+    """Render an audit-friendly report of one completed run."""
+    from xml.sax.saxutils import escape
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4, landscape
+    from reportlab.lib.styles import getSampleStyleSheet
+    from reportlab.platypus import LongTable, Paragraph, SimpleDocTemplate, Spacer, TableStyle
+
+    if run.status != "succeeded":
+        raise ValueError("Solo se pueden exportar ejecuciones completadas.")
+    stream = BytesIO()
+    doc = SimpleDocTemplate(stream, pagesize=landscape(A4), leftMargin=30, rightMargin=30, topMargin=30, bottomMargin=30)
+    styles = getSampleStyleSheet()
+    body = []
+    def paragraph(text: str, style: str = "BodyText") -> None:
+        body.append(Paragraph(escape(text), styles[style]))
+        body.append(Spacer(1, 7))
+    def table(headers: list[str], rows: list[list[Any]]) -> None:
+        data = [headers] + [[str(_safe(value) if value is not None else "") for value in row] for row in rows]
+        item = LongTable(data, repeatRows=1, hAlign="LEFT")
+        item.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e6eef5")),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTSIZE", (0, 0), (-1, -1), 7),
+            ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#cbd5e1")),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ]))
+        body.append(item)
+        body.append(Spacer(1, 12))
+    paragraph("OptiFactory · Informe de ejecución", "Title")
+    paragraph(f"Corrida {run.id} · Dataset {run.dataset_id} · Escenario {run.scenario} · Contrato {run.contract_code} · Flexibilidad {run.flexibility}")
+    paragraph(f"Estado: {run.status} · Solver: {run.solver_name} {run.solver_version or ''} · Finalizada: {run.finished_at.isoformat() if run.finished_at else 'no disponible'}")
+    paragraph("Caso académico: los resultados son simulaciones, no resultados históricos. USD es un supuesto del proyecto y la unidad física de tiempo no está confirmada.")
+    paragraph("Fuente del caso de referencia: https://data.mendeley.com/datasets/ggfv832bgs/1 · CC BY 4.0")
+    snapshot = run.input_snapshot or {}
+    paragraph(f"Tipo de plan: {snapshot.get('plan_type', 'no registrado')} · Corrida de origen: {snapshot.get('experiment_source_run_id', snapshot.get('reference_for_run_id', 'no aplica'))}")
+    paragraph(f"Archivo: {snapshot.get('original_filename', 'no registrado')} · SHA-256: {snapshot.get('source_sha256', 'no registrado')}")
+    paragraph(f"Huella de coeficientes: {snapshot.get('model_data_sha256', 'no disponible')} · Pyomo: {snapshot.get('pyomo_version', 'no registrado')}")
+    paragraph(f"Política de capacidad: {snapshot.get('capacity_policy', 'no registrada; puede corresponder al modelo anterior')} · Período de referencia: {snapshot.get('capacity_reference_period', 'no registrado')}")
+    if snapshot.get("experiment_factors"):
+        paragraph("Factores de simulación (1 = 100 %): " + ", ".join(f"{key}: {val}" for key, val in snapshot["experiment_factors"].items()))
+    if not snapshot.get("model_data"):
+        paragraph("Esta ejecución antigua no conserva una instantánea completa de coeficientes.")
+    paragraph("Resumen económico y validación", "Heading2")
+    fields = [("Margen modelado", "modeled_margin"), ("Ingresos", "total_revenue"), ("Costo total", "total_cost"),
+              ("Ingreso contractual", "contract_revenue"), ("Ingreso opcional", "non_contract_revenue"),
+              ("Costo de producto", "product_cost"), ("Costo regular", "regular_machine_cost"),
+              ("Costo extraordinario", "overtime_machine_cost"), ("Costo de inventario", "holding_cost"),
+              ("Producción", "total_production"), ("Contrato satisfecho", "contract_demand_fulfilled"),
+              ("Ventas opcionales", "non_contract_sales_accepted"), ("Utilización máxima (%)", "max_machine_utilization_pct"),
+              ("Residuo máximo", "max_constraint_violation"), ("Tolerancia", "validation_tolerance")]
+    table(["Indicador", "Valor"], [[label, run.result_summary.get(key, "no disponible")] for label, key in fields])
+    paragraph("Plan por producto y período", "Heading2")
+    table(["Producto", "Período", "Producción", "Contrato", "Venta opcional", "Inventario", "Ingreso", "Costo producto", "Costo inventario"],
+          [[row.product_code, row.period, row.production, row.contract_demand, row.non_contract_sales, row.ending_inventory,
+            row.contract_revenue + row.non_contract_revenue, row.product_cost, row.holding_cost] for row in run.product_plans])
+    paragraph("Capacidad por máquina y período", "Heading2")
+    table(["Máquina", "Período", "Cap. regular", "Cap. extra", "Uso regular", "Uso extra", "Utilización (%)", "Costo"],
+          [[row.machine_code, row.period, row.regular_capacity, row.overtime_capacity, row.regular_used,
+            row.overtime_used, row.utilization_pct, row.machine_cost] for row in run.machine_plans])
+    paragraph("Ventas por mercado", "Heading2")
+    table(["Producto", "Mercado", "Período", "Demanda", "Venta", "Precio", "Ingreso"],
+          [[row.product_code, row.market_code, row.period, row.available_demand, row.accepted_sales, row.unit_price, row.revenue]
+           for row in run.market_sales])
+    doc.build(body)
+    return stream.getvalue()

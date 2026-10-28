@@ -1,5 +1,8 @@
 "use client";
 
+import { authenticatedFetch } from "../lib/api";
+import { useAuth } from "../lib/auth-context";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity, AlertTriangle, CheckCircle2, ChevronRight, Clock3, Database,
@@ -27,6 +30,7 @@ function formatDate(value: string | null | undefined) {
 }
 
 export function EtlModule() {
+  const canEdit = useAuth().user?.role === "admin";
   const [overview, setOverview] = useState<EtlOverview | null>(null);
   const [isLoadingOverview, setIsLoadingOverview] = useState(true);
   const [overviewFeedback, setOverviewFeedback] = useState<string | null>(null);
@@ -50,7 +54,7 @@ export function EtlModule() {
 
   const loadOverview = useCallback(async () => {
     try {
-      const response = await fetch(`${apiBaseUrl}/etl/overview?limit=8`, { cache: "no-store" });
+      const response = await authenticatedFetch(`${apiBaseUrl}/etl/overview?limit=8`, { cache: "no-store" });
       if (!response.ok) throw new Error("No se pudo obtener el estado del ETL.");
       setOverview(await response.json() as EtlOverview);
       setOverviewFeedback(null);
@@ -75,7 +79,7 @@ export function EtlModule() {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const poll = async () => {
       try {
-        const response = await fetch(`${apiBaseUrl}/dataset-imports/${preview.import_id}`);
+        const response = await authenticatedFetch(`${apiBaseUrl}/dataset-imports/${preview.import_id}`);
         if (!response.ok) throw new Error("No se pudo consultar el estado de la importación.");
         const nextStatus = await response.json() as ImportStatus;
         if (cancelled) return;
@@ -83,7 +87,7 @@ export function EtlModule() {
         if (nextStatus.status === "queued" || nextStatus.status === "running") {
           timer = setTimeout(poll, 1300);
         } else {
-          const qualityResponse = await fetch(`${apiBaseUrl}/dataset-imports/${preview.import_id}/quality?limit=100`);
+          const qualityResponse = await authenticatedFetch(`${apiBaseUrl}/dataset-imports/${preview.import_id}/quality?limit=100`);
           if (qualityResponse.ok && !cancelled) {
             const quality = await qualityResponse.json() as QualityReport;
             setQualityIssues(quality.items);
@@ -121,7 +125,7 @@ export function EtlModule() {
     const formData = new FormData();
     formData.append("file", file);
     try {
-      const response = await fetch(`${apiBaseUrl}/datasets/preview`, { method: "POST", body: formData });
+      const response = await authenticatedFetch(`${apiBaseUrl}/datasets/preview`, { method: "POST", body: formData });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.detail ?? "No se pudo analizar el archivo.");
       resetImportView();
@@ -143,7 +147,7 @@ export function EtlModule() {
     setFeedback(null);
     try {
       const forceQuery = forceDuplicate ? "?force_duplicate=true" : "";
-      const response = await fetch(`${apiBaseUrl}/dataset-imports/${preview.import_id}/confirm${forceQuery}`, { method: "POST" });
+      const response = await authenticatedFetch(`${apiBaseUrl}/dataset-imports/${preview.import_id}/confirm${forceQuery}`, { method: "POST" });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.detail ?? "No se pudo encolar la carga.");
       setIsQueued(true);
@@ -161,7 +165,7 @@ export function EtlModule() {
     if (dataset.is_active) return;
     setActivatingDatasetId(dataset.id);
     try {
-      const response = await fetch(`${apiBaseUrl}/datasets/${dataset.id}/activate`, { method: "POST" });
+      const response = await authenticatedFetch(`${apiBaseUrl}/datasets/${dataset.id}/activate`, { method: "POST" });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.detail ?? "No se pudo activar el dataset.");
       await loadOverview();
@@ -179,7 +183,7 @@ export function EtlModule() {
     if (existing.is_active) { setFeedback("El dataset de este archivo ya está activo."); return; }
     setIsActivatingExisting(true);
     try {
-      const response = await fetch(`${apiBaseUrl}/datasets/${existing.dataset_id}/activate`, { method: "POST" });
+      const response = await authenticatedFetch(`${apiBaseUrl}/datasets/${existing.dataset_id}/activate`, { method: "POST" });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.detail ?? "No se pudo activar el dataset existente.");
       setFeedback("Se activó la versión existente. No se creó una copia.");
@@ -195,6 +199,7 @@ export function EtlModule() {
   const lastImport = overview?.recent_imports[0];
 
   return <div className="module-view etl-module-view">
+    {!canEdit && <section className="data-caveat"><div><strong>Acceso de consulta</strong><p>Solo un administrador puede importar o activar datasets.</p></div></section>}
     <section className="module-hero">
       <div className="module-hero-copy"><p className="eyebrow">Módulo 01</p><div className="module-title-row"><span><ShieldCheck size={23} /></span><h1>ETL y calidad de datos</h1></div><p>Importa archivos XLSX, valida su calidad y administra las versiones normalizadas disponibles para los demás módulos.</p></div>
       <span className="module-status available"><span className="connection-dot" />Operativo</span>
@@ -215,7 +220,7 @@ export function EtlModule() {
         {overview?.datasets.length ? <div className="dataset-version-list">{overview.datasets.map((dataset) => <div className={`dataset-version ${dataset.is_active ? "active" : ""}`} key={dataset.id}>
           <span className="dataset-version-icon"><Database size={17} /></span>
           <div><strong>{dataset.original_filename}</strong><small>{dataset.source_rows.toLocaleString("es-PE")} filas · {dataset.table_count} tablas · {formatDate(dataset.created_at)}</small><code>{dataset.id.slice(0, 8)}…</code></div>
-          {dataset.is_active ? <span className="active-dataset-badge"><CheckCircle2 size={13} />Activo</span> : <button type="button" onClick={() => activateDataset(dataset)} disabled={activatingDatasetId === dataset.id}>{activatingDatasetId === dataset.id ? "Activando…" : "Activar"}</button>}
+          {dataset.is_active ? <span className="active-dataset-badge"><CheckCircle2 size={13} />Activo</span> : <button type="button" onClick={() => activateDataset(dataset)} disabled={!canEdit || activatingDatasetId === dataset.id}>{activatingDatasetId === dataset.id ? "Activando…" : "Activar"}</button>}
         </div>)}</div> : <div className="admin-empty"><Database size={22} /><span><strong>No hay datasets válidos</strong><small>Una importación exitosa aparecerá aquí.</small></span></div>}
       </article>
 
@@ -238,8 +243,8 @@ export function EtlModule() {
         <label className="upload-label">Archivo de origen <small>Solo XLSX · máximo 300 MB</small></label>
         <div className="etl-uploader">
           <input ref={fileInput} type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(event) => { setFile(event.target.files?.[0] ?? null); resetImportView(); }} hidden />
-          <button className="file-select" type="button" onClick={() => fileInput.current?.click()}><FileSpreadsheet size={18} /><span>{file ? file.name : "Selecciona un archivo .xlsx"}</span></button>
-          <button className="primary-action" type="button" onClick={previewFile} disabled={!file || isPreviewing}>{isPreviewing ? "Analizando…" : "Analizar archivo"}<ChevronRight size={17} /></button>
+          <button className="file-select" type="button" disabled={!canEdit} onClick={() => fileInput.current?.click()}><FileSpreadsheet size={18} /><span>{file ? file.name : "Selecciona un archivo .xlsx"}</span></button>
+          <button className="primary-action" type="button" onClick={previewFile} disabled={!canEdit || !file || isPreviewing}>{isPreviewing ? "Analizando…" : "Analizar archivo"}<ChevronRight size={17} /></button>
         </div>
       </article>
 
@@ -257,12 +262,12 @@ export function EtlModule() {
       <div className="section-heading"><div><p className="eyebrow">Revisión antes de cargar</p><h2>Contenido detectado</h2></div><Database size={21} /></div>
       {!preview ? <div className="preview-empty"><UploadCloud size={28} /><div><strong>Aún no hay un archivo analizado</strong><p>Selecciona un Excel arriba para revisar exactamente qué tablas y datos se guardarían.</p></div></div> : <>
         <div className="preview-summary"><span><strong>{preview.table_count}</strong> tablas</span><span><strong>{preview.total_rows.toLocaleString("es-PE")}</strong> filas</span><span><strong>{preview.formula_cell_count.toLocaleString("es-PE")}</strong> fórmulas</span><span>Destino: <code>PostgreSQL relacional</code></span></div>
-        {preview.is_duplicate && <div className="duplicate-alert"><div className="duplicate-icon"><AlertTriangle size={21} /></div><div className="duplicate-copy"><strong>Este dataset ya fue importado correctamente</strong><p>Hay {preview.duplicates.length} versión{preview.duplicates.length === 1 ? "" : "es"} reutilizable{preview.duplicates.length === 1 ? "" : "s"} con el mismo contenido.</p><div className="duplicate-details"><span>Dataset: <code>{preview.duplicates[0].dataset_id.slice(0, 8)}…</code></span><span>{preview.duplicates[0].is_active ? "Versión activa" : "Versión inactiva"}</span><span>{formatDate(preview.duplicates[0].created_at)}</span></div></div><button className="reuse-button" type="button" onClick={useExistingDataset} disabled={isActivatingExisting}>{isActivatingExisting ? "Activando…" : preview.duplicates[0].is_active ? "Ya está activo" : "Activar versión"}</button></div>}
+        {preview.is_duplicate && <div className="duplicate-alert"><div className="duplicate-icon"><AlertTriangle size={21} /></div><div className="duplicate-copy"><strong>Este dataset ya fue importado correctamente</strong><p>Hay {preview.duplicates.length} versión{preview.duplicates.length === 1 ? "" : "es"} reutilizable{preview.duplicates.length === 1 ? "" : "s"} con el mismo contenido.</p><div className="duplicate-details"><span>Dataset: <code>{preview.duplicates[0].dataset_id.slice(0, 8)}…</code></span><span>{preview.duplicates[0].is_active ? "Versión activa" : "Versión inactiva"}</span><span>{formatDate(preview.duplicates[0].created_at)}</span></div></div><button className="reuse-button" type="button" onClick={useExistingDataset} disabled={!canEdit || isActivatingExisting}>{isActivatingExisting ? "Activando…" : preview.duplicates[0].is_active ? "Ya está activo" : "Activar versión"}</button></div>}
         {feedback && <p className={`feedback ${preview.can_confirm || isQueued ? "success" : "error"}`}>{preview.can_confirm || isQueued ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}{feedback}</p>}
         {preview.issues.length > 0 && <div className="preview-issues">{preview.issues.slice(0, 5).map((issue, index) => <p key={`${issue.message}-${index}`} className={issue.severity}><AlertTriangle size={15} />{issue.message}</p>)}</div>}
         <div className="preview-workspace"><div className="preview-table-list" role="tablist" aria-label="Tablas detectadas">{preview.tables.map((table, index) => <button role="tab" aria-selected={selectedTable === index} className={selectedTable === index ? "selected" : ""} onClick={() => setSelectedTable(index)} key={table.source_table_name}><span>{table.sheet_name}</span><strong>{table.source_table_name}</strong><small>{table.row_count.toLocaleString("es-PE")} filas</small></button>)}</div>{previewTable && <div className="data-preview"><div className="data-preview-header"><div><p className="eyebrow">Tabla lógica: {previewTable.source_table_name}</p><h3>Se guardará en <code>{previewTable.physical_target_table}</code></h3></div><span>{previewTable.range}</span></div><div className="column-types">{previewTable.columns.map((column) => <span key={column.name}><strong>{column.name}</strong><small>{column.logical_type}</small></span>)}</div><div className="table-scroll"><table><thead><tr>{previewTable.columns.map((column) => <th key={column.name}>{column.name}</th>)}</tr></thead><tbody>{previewTable.sample_rows.map((row, rowIndex) => <tr key={String(row._source_row ?? rowIndex)}>{previewTable.columns.map((column) => <td key={column.name}>{row[column.name] === null ? <em>Error</em> : String(row[column.name] ?? "")}</td>)}</tr>)}</tbody></table></div></div>}</div>
         {preview.is_duplicate && !isQueued && <label className="force-duplicate"><input type="checkbox" checked={forceDuplicate} onChange={(event) => setForceDuplicate(event.target.checked)} /><span><strong>Crear otra versión de todos modos</strong><small>Se guardará una copia completa e inactiva.</small></span></label>}
-        <div className="confirm-row"><p>{isQueued ? "La carga ya fue enviada al worker." : preview.is_duplicate && !forceDuplicate ? "Usa la versión existente o autoriza una copia nueva." : "Confirma cuando la previsualización sea correcta."}</p><button className="confirm-button" type="button" disabled={!preview.can_confirm || isConfirming || isQueued || (preview.is_duplicate && !forceDuplicate)} onClick={confirmImport}>{isQueued ? "Carga enviada" : isConfirming ? "Enviando…" : preview.is_duplicate ? "Crear nueva versión" : "Confirmar y cargar"}<ChevronRight size={17} /></button></div>
+        <div className="confirm-row"><p>{isQueued ? "La carga ya fue enviada al worker." : preview.is_duplicate && !forceDuplicate ? "Usa la versión existente o autoriza una copia nueva." : "Confirma cuando la previsualización sea correcta."}</p><button className="confirm-button" type="button" disabled={!canEdit || !preview.can_confirm || isConfirming || isQueued || (preview.is_duplicate && !forceDuplicate)} onClick={confirmImport}>{isQueued ? "Carga enviada" : isConfirming ? "Enviando…" : preview.is_duplicate ? "Crear nueva versión" : "Confirmar y cargar"}<ChevronRight size={17} /></button></div>
       </>}
       {!preview && feedback && <p className="feedback error"><AlertTriangle size={16} />{feedback}</p>}
     </section>

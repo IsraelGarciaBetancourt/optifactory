@@ -8,6 +8,7 @@ export type MachineryPlanningRun = {
   objective_value: MachineryNumeric;
   solver_name: string;
   solver_version: string | null;
+  capacity_policy: string | null;
   created_at: string;
   finished_at: string | null;
 };

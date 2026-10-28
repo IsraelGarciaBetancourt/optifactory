@@ -12,7 +12,7 @@ export type OptimizationRunSummary = {
   solver_version: string | null;
   solver_status: string | null;
   objective_value: OptimizationNumeric | null;
-  result_summary: Record<string, OptimizationNumeric | string>;
+  result_summary: Record<string, OptimizationNumeric | string | null>;
   error_code: string | null;
   error_message: string | null;
   created_at: string;
@@ -55,7 +55,7 @@ export type OptimizationMarketSale = {
 };
 
 export type OptimizationRunDetail = OptimizationRunSummary & {
-  input_snapshot: Record<string, string | number>;
+  input_snapshot: Record<string, unknown>;
   product_plans: OptimizationProductPlan[];
   machine_plans: OptimizationMachinePlan[];
   market_sales: OptimizationMarketSale[];

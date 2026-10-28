@@ -3,12 +3,18 @@ from __future__ import annotations
 from collections import defaultdict
 from datetime import datetime, timezone
 from decimal import Decimal
+from hashlib import sha256
+from pathlib import Path
+import json
+
+import pyomo
 from typing import Any
 from uuid import UUID
 
 import highspy
 from pyomo.environ import Binary, ConcreteModel, Constraint, NonNegativeReals, Objective, Set, SolverFactory, Var, maximize, value
 from pyomo.opt import TerminationCondition
+from pyomo.contrib.solver.common.util import NoFeasibleSolutionError
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, selectinload
 
@@ -107,7 +113,7 @@ def build_optimization_overview(db: Session) -> dict[str, Any]:
             "solver": "HiGHS",
             "contract_demand_rule": "La demanda contractual del escenario se cumple completamente.",
             "non_contract_rule": "La demanda no contractual puede aceptarse parcialmente si mejora el objetivo.",
-            "machine_cost_rule": "El costo de máquina se aplica al uso regular; el costo incremental es un recargo relativo para horas extra.",
+            "machine_cost_rule": "El costo de máquina se aplica al uso regular; el costo incremental es un recargo relativo para tiempo extraordinario.",
             "source_unit_rule": "Tiempos y capacidades se usan en su escala fuente compatible; su unidad física no está confirmada.",
         },
         "recent_runs": recent_runs,
@@ -152,6 +158,8 @@ def create_optimization_run(
             "dataset_id": str(dataset.id),
             "dataset_version": dataset.version,
             "original_filename": dataset_import.original_filename,
+            "source_sha256": dataset_import.sha256,
+            "plan_type": "optimized",
             "scenario": scenario,
             "contract_code": contract_code,
             "flexibility": str(flexibility),
@@ -159,6 +167,8 @@ def create_optimization_run(
             "objective": "maximize_total_modeled_margin",
             "contract_demand": "mandatory",
             "non_contract_demand": "optional",
+            "capacity_policy": "first_period_constant_per_machine",
+            "capacity_policy_note": "Capacidad regular y extraordinaria del primer periodo aplicada en todos los periodos; supuesto del proyecto.",
         },
     )
     db.add(run)
@@ -207,6 +217,11 @@ def _load_model_data(db: Session, run: OptimizationRun) -> dict[str, Any]:
     missing_capacities = [(machine, period) for machine in machines for period in periods if (machine, period) not in capacities]
     if missing_capacities:
         raise OptimizationInputError("Faltan registros de capacidad para alguna combinación máquina–periodo.")
+    # Uniform availability is a project assumption, not a correction to the source.
+    # Each machine retains its own regular and overtime values from the first period.
+    first_period = periods[0]
+    capacities = {(machine, period): capacities[(machine, first_period)]
+                  for machine in machines for period in periods}
 
     operation_rows = db.execute(
         select(domain.operation_times.c.product_code, domain.operation_times.c.machine_code, domain.operation_times.c.production_time)
@@ -307,6 +322,109 @@ def _load_model_data(db: Session, run: OptimizationRun) -> dict[str, Any]:
     }
 
 
+def _encode_model_data(data: dict[str, Any]) -> dict[str, Any]:
+    """Store the actual coefficients, preserving decimals and tuple indices."""
+    def convert(value_: Any) -> Any:
+        if isinstance(value_, Decimal):
+            return str(value_)
+        if isinstance(value_, (list, tuple)):
+            return [convert(item) for item in value_]
+        if isinstance(value_, dict):
+            return {key: convert(value) for key, value in value_.items()}
+        return value_
+
+    result = {key: convert(data[key]) for key in ("products", "machines", "periods", "product_data", "holding_cost")}
+    for key in ("capacities", "operation_times", "machine_costs", "non_contract", "contract_demand", "contract_revenue"):
+        result[key] = [[convert(index if isinstance(index, tuple) else (index,)), convert(value)]
+                       for index, value in sorted(data[key].items())]
+    return result
+
+
+def _decode_model_data(snapshot: dict[str, Any]) -> dict[str, Any]:
+    data = {key: snapshot[key] for key in ("products", "machines", "periods")}
+    data["product_data"] = {key: {name: Decimal(value) for name, value in row.items()}
+                            for key, row in snapshot["product_data"].items()}
+    data["holding_cost"] = Decimal(snapshot["holding_cost"])
+    for name in ("capacities", "operation_times", "machine_costs", "non_contract", "contract_demand", "contract_revenue"):
+        rows = {}
+        for index, value in snapshot[name]:
+            key = index[0] if name == "machine_costs" else tuple(index)
+            if name in ("capacities", "machine_costs"):
+                rows[key] = tuple(Decimal(item) for item in value)
+            elif name == "non_contract":
+                rows[key] = {field: Decimal(item) for field, item in value.items()}
+            else:
+                rows[key] = Decimal(value)
+        data[name] = rows
+    return data
+
+
+def _model_code_hash() -> str:
+    return sha256(Path(__file__).read_bytes()).hexdigest()
+
+
+def create_contract_only_reference(db: Session, source_run_id: UUID) -> OptimizationRun:
+    source = db.get(OptimizationRun, source_run_id)
+    if source is None or source.status != "succeeded":
+        raise OptimizationInputError("Selecciona una optimización completada para crear la referencia.")
+    snapshot = source.input_snapshot or {}
+    if snapshot.get("plan_type") not in ("optimized", "experiment") or not snapshot.get("model_data"):
+        raise OptimizationInputError("Esta ejecución no tiene una instantánea completa; vuelve a optimizar antes de comparar.")
+    if snapshot.get("model_code_sha256") != _model_code_hash() or source.solver_version != highspy.Highs().version() or snapshot.get("pyomo_version") != pyomo.__version__:
+        raise OptimizationInputError("El código del modelo o la versión del solver cambiaron; vuelve a optimizar antes de comparar.")
+    reference = OptimizationRun(dataset_id=source.dataset_id, scenario=source.scenario,
+                                contract_code=source.contract_code, flexibility=source.flexibility,
+                                status="queued", phase="queued", input_snapshot={
+                                    **snapshot, "plan_type": "contract_only", "reference_for_run_id": str(source.id),
+                                    "non_contract_demand": "not_accepted",
+                                }, result_summary={"plan_type": "contract_only", "reference_for_run_id": str(source.id)})
+    db.add(reference)
+    db.commit()
+    db.refresh(reference)
+    return reference
+
+
+def create_parameter_experiment(db: Session, source_run_id: UUID, factors: dict[str, Decimal]) -> OptimizationRun:
+    """Create an independently versioned what-if run from a solved input snapshot."""
+    source = db.get(OptimizationRun, source_run_id)
+    snapshot = dict(source.input_snapshot or {}) if source else {}
+    if not source or source.status != "succeeded" or snapshot.get("plan_type") not in ("optimized", "experiment") or not snapshot.get("model_data"):
+        raise OptimizationInputError("Selecciona una optimización completada con instantánea completa.")
+    if snapshot.get("model_code_sha256") != _model_code_hash() or source.solver_version != highspy.Highs().version() or snapshot.get("pyomo_version") != pyomo.__version__:
+        raise OptimizationInputError("El código del modelo o la versión del solver cambiaron; vuelve a optimizar antes de simular.")
+    encoded = snapshot["model_data"]
+    digest = sha256(json.dumps(encoded, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    if digest != snapshot.get("model_data_sha256"):
+        raise OptimizationInputError("La instantánea de entrada no coincide con su huella.")
+    expected = {"regular_capacity_factor", "overtime_capacity_factor", "price_factor", "product_cost_factor", "machine_cost_factor", "holding_cost_factor"}
+    if set(factors) != expected or any(not factor.is_finite() or factor < 0 or factor > 3 for factor in factors.values()):
+        raise OptimizationInputError("Los factores deben estar entre 0 y 3.")
+    data = _decode_model_data(encoded)
+    data["capacities"] = {key: (regular * factors["regular_capacity_factor"], extra * factors["overtime_capacity_factor"])
+                          for key, (regular, extra) in data["capacities"].items()}
+    for row in data["product_data"].values():
+        row["cost"] *= factors["product_cost_factor"]
+    data["machine_costs"] = {key: (cost * factors["machine_cost_factor"], increment)
+                             for key, (cost, increment) in data["machine_costs"].items()}
+    data["holding_cost"] *= factors["holding_cost_factor"]
+    for row in data["non_contract"].values():
+        row["price"] *= factors["price_factor"]
+    data["contract_revenue"] = {key: revenue * factors["price_factor"] for key, revenue in data["contract_revenue"].items()}
+    modified = _encode_model_data(data)
+    snapshot.update({"plan_type": "experiment", "experiment_source_run_id": str(source.id),
+                     "experiment_factors": {key: str(value) for key, value in factors.items()},
+                     "model_data": modified,
+                     "model_data_sha256": sha256(json.dumps(modified, sort_keys=True, separators=(",", ":")).encode()).hexdigest()})
+    snapshot.pop("reference_for_run_id", None)
+    run = OptimizationRun(dataset_id=source.dataset_id, scenario=source.scenario, contract_code=source.contract_code,
+                          flexibility=source.flexibility, status="queued", phase="queued", input_snapshot=snapshot,
+                          result_summary={"plan_type": "experiment", "experiment_source_run_id": str(source.id)})
+    db.add(run)
+    db.commit()
+    db.refresh(run)
+    return run
+
+
 def execute_optimization_run(db: Session, run_id: UUID) -> OptimizationRun:
     run = db.get(OptimizationRun, run_id)
     if run is None:
@@ -324,7 +442,28 @@ def execute_optimization_run(db: Session, run_id: UUID) -> OptimizationRun:
     run.error_message = None
     db.commit()
 
-    data = _load_model_data(db, run)
+    snapshot = dict(run.input_snapshot or {})
+    if snapshot.get("model_data"):
+        if snapshot.get("model_code_sha256") != _model_code_hash():
+            raise OptimizationInputError("El código del modelo cambió desde que se guardó la instantánea.")
+        actual_hash = sha256(json.dumps(snapshot["model_data"], sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        if actual_hash != snapshot.get("model_data_sha256"):
+            raise OptimizationInputError("La instantánea de entrada no coincide con su huella.")
+        if snapshot.get("solver_version") != highspy.Highs().version() or snapshot.get("pyomo_version") != pyomo.__version__:
+            raise OptimizationInputError("La versión de Pyomo o del solver cambió desde que se guardó la instantánea.")
+        data = _decode_model_data(snapshot["model_data"])
+    else:
+        data = _load_model_data(db, run)
+        encoded = _encode_model_data(data)
+        snapshot.update({"model_data": encoded,
+                         "model_data_sha256": sha256(json.dumps(encoded, sort_keys=True, separators=(",", ":")).encode()).hexdigest(),
+                         "capacity_policy": "first_period_constant_per_machine",
+                         "capacity_reference_period": data["periods"][0],
+                         "model_code_sha256": _model_code_hash(), "pyomo_version": pyomo.__version__,
+                         "solver_version": highspy.Highs().version(),
+                         "solver_options": {"time_limit": 120, "mip_rel_gap": 0.000001}})
+        run.input_snapshot = snapshot
+        db.commit()
     products: list[str] = data["products"]
     machines: list[str] = data["machines"]
     periods: list[int] = data["periods"]
@@ -356,6 +495,9 @@ def execute_optimization_run(db: Session, run_id: UUID) -> OptimizationRun:
     model.inventory = Var(model.P, model.T, domain=NonNegativeReals)
     model.lot_active = Var(model.P, model.T, domain=Binary)
     model.non_contract_sales = Var(model.NC, domain=NonNegativeReals)
+    if snapshot.get("plan_type") == "contract_only":
+        for key in model.NC:
+            model.non_contract_sales[key].fix(0)
     model.regular_used = Var(model.M, model.T, domain=NonNegativeReals)
     model.overtime_used = Var(model.M, model.T, domain=NonNegativeReals)
 
@@ -403,11 +545,35 @@ def execute_optimization_run(db: Session, run_id: UUID) -> OptimizationRun:
     solver = SolverFactory("highs")
     solver.options["time_limit"] = 120
     solver.options["mip_rel_gap"] = 0.000001
-    results = solver.solve(model, tee=False)
+    try:
+        results = solver.solve(model, tee=False)
+    except NoFeasibleSolutionError:
+        # HiGHS cannot load a solution when none exists. Re-run without loading
+        # to distinguish proven infeasibility from a time limit or other stop.
+        results = solver.solve(model, tee=False, load_solutions=False)
     termination = results.solver.termination_condition
     if termination != TerminationCondition.optimal:
         code = "MODEL_INFEASIBLE" if termination == TerminationCondition.infeasible else "SOLVER_NOT_OPTIMAL"
         raise OptimizationSolveError(f"HiGHS terminó con estado {termination}.", code=code)
+
+    # Check the solved equations and variable bounds before persisting a result.
+    max_violation = 0.0
+    for constraint in model.component_data_objects(Constraint, active=True):
+        body = value(constraint.body)
+        if constraint.lower is not None:
+            max_violation = max(max_violation, value(constraint.lower) - body)
+        if constraint.upper is not None:
+            max_violation = max(max_violation, body - value(constraint.upper))
+    for variable in model.component_data_objects(Var, active=True):
+        solution = value(variable)
+        if variable.lb is not None:
+            max_violation = max(max_violation, variable.lb - solution)
+        if variable.ub is not None:
+            max_violation = max(max_violation, solution - variable.ub)
+        if variable.is_binary() or variable.is_integer():
+            max_violation = max(max_violation, abs(solution - round(solution)))
+    if max_violation > 0.001:
+        raise OptimizationSolveError(f"La solución incumple una restricción: residuo máximo {max_violation}.", code="INVALID_SOLUTION")
 
     db.execute(delete(OptimizationMarketSale).where(OptimizationMarketSale.run_id == run.id))
     db.execute(delete(OptimizationMachinePlan).where(OptimizationMachinePlan.run_id == run.id))
@@ -516,6 +682,11 @@ def execute_optimization_run(db: Session, run_id: UUID) -> OptimizationRun:
     run.objective_value = _decimal(value(model.objective))
     run.result_summary = {
         "currency": "USD",
+        "plan_type": snapshot.get("plan_type", "optimized"),
+        "reference_for_run_id": snapshot.get("reference_for_run_id"),
+        "experiment_source_run_id": snapshot.get("experiment_source_run_id"),
+        "max_constraint_violation": max_violation,
+        "validation_tolerance": 0.001,
         "total_revenue": _float(_decimal(total_revenue)),
         "contract_revenue": _float(_decimal(total_contract_revenue)),
         "non_contract_revenue": _float(_decimal(total_optional_revenue)),

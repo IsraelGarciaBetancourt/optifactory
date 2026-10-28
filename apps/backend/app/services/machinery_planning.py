@@ -58,6 +58,7 @@ def _run_payload(run: OptimizationRun) -> dict[str, Any]:
         "objective_value": run.objective_value or ZERO,
         "solver_name": run.solver_name,
         "solver_version": run.solver_version,
+        "capacity_policy": (run.input_snapshot or {}).get("capacity_policy"),
         "created_at": run.created_at,
         "finished_at": run.finished_at,
     }

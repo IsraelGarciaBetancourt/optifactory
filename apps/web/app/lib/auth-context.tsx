@@ -18,7 +18,7 @@ import {
   type ReactNode,
 } from "react";
 
-const API = process.env.NEXT_PUBLIC_API_BASE_URL ?? "/api/v1";
+const API = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000/api/v1";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -125,6 +125,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const newTokens = await refreshTokens(tokens);
       if (newTokens) {
         onRefreshed(newTokens);
+        scheduleRefresh(newTokens, onRefreshed);
       } else {
         clearTokens();
         setState({ user: null, isLoading: false, isAuthenticated: false });
@@ -163,7 +164,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           scheduleRefresh(tokens, (newT) => {
             fetchMe(newT.access_token).then((u) => {
               setState({ user: u, isLoading: false, isAuthenticated: true });
-              scheduleRefresh(newT, () => {});
             }).catch(() => {
               clearTokens();
               setState({ user: null, isLoading: false, isAuthenticated: false });

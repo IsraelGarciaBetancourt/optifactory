@@ -42,6 +42,15 @@ class OptimizationRunCreateRequest(BaseModel):
     flexibility: Decimal = Field(ge=0, le=1)
 
 
+class OptimizationExperimentRequest(BaseModel):
+    regular_capacity_factor: Decimal = Field(default=Decimal("1"), ge=0, le=3)
+    overtime_capacity_factor: Decimal = Field(default=Decimal("1"), ge=0, le=3)
+    price_factor: Decimal = Field(default=Decimal("1"), ge=0, le=3)
+    product_cost_factor: Decimal = Field(default=Decimal("1"), ge=0, le=3)
+    machine_cost_factor: Decimal = Field(default=Decimal("1"), ge=0, le=3)
+    holding_cost_factor: Decimal = Field(default=Decimal("1"), ge=0, le=3)
+
+
 class OptimizationRunSummaryResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

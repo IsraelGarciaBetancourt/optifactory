@@ -1,5 +1,7 @@
 "use client";
 
+import { authenticatedFetch } from "../lib/api";
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle, Clock3, Database, DollarSign, Factory, Gauge, PackageSearch,
@@ -51,7 +53,7 @@ export function MachineryPlanningModule() {
     setIsLoading(true);
     try {
       const query = runId ? `?run_id=${encodeURIComponent(runId)}` : "";
-      const response = await fetch(`${apiBaseUrl}/machinery-planning/overview${query}`, { cache: "no-store" });
+      const response = await authenticatedFetch(`${apiBaseUrl}/machinery-planning/overview${query}`, { cache: "no-store" });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.detail ?? "No se pudo consultar la planificación de maquinaria.");
       const overview = payload as MachineryPlanningOverview;
@@ -88,10 +90,11 @@ export function MachineryPlanningModule() {
 
   return <div className="module-view machinery-planning-view">
     <section className="module-hero">
-      <div className="module-hero-copy"><p className="eyebrow">Módulo 06</p><div className="module-title-row"><span><Clock3 size={23} /></span><h1>Planificación de maquinaria</h1></div><p>Traduce el plan óptimo de producción en carga por máquina y periodo, identifica horas extra, holgura y posibles cuellos de botella.</p></div>
+      <div className="module-hero-copy"><p className="eyebrow">Módulo 06</p><div className="module-title-row"><span><Clock3 size={23} /></span><h1>Planificación de maquinaria</h1></div><p>Traduce el plan óptimo de producción en carga por máquina y periodo, muestra tiempo extraordinario, holgura y máquinas de mayor utilización. Una mayor utilización no demuestra por sí sola que ampliar la capacidad aumente el margen.</p></div>
       <span className="module-status available"><span className="connection-dot" />Operativo</span>
     </section>
 
+    {data && data.selected_run.capacity_policy !== "first_period_constant_per_machine" && <section className="data-caveat"><div><strong>Corrida anterior</strong><p>Esta ejecución no registra la política actual de capacidad constante; puede usar los valores variables del archivo. Ejecuta de nuevo el optimizador para aplicar la regla vigente.</p></div></section>}
     {data && <section className="active-source-strip"><Database size={17} /><div><small>Resultado seleccionado</small><strong>{data.dataset.original_filename}</strong></div><span>Escenario {data.selected_run.scenario} · {data.selected_run.contract_code} {percent(numeric(data.selected_run.flexibility) * 100)}</span><span>{data.selected_run.solver_name} {data.selected_run.solver_version ?? ""}</span><button type="button" onClick={() => loadPlanning(data.selected_run.id)} disabled={isLoading} aria-label="Actualizar módulo"><RefreshCw size={16} className={isLoading ? "is-spinning" : ""} /></button></section>}
 
     {error && <section className="resource-state error"><AlertTriangle size={24} /><div><strong>No se pudo abrir el módulo</strong><p>{error}</p></div><button type="button" onClick={() => loadPlanning()}>Reintentar</button></section>}
