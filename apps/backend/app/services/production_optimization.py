@@ -22,6 +22,7 @@ from app.models import domain
 from app.models.etl import Dataset, DatasetImport
 from app.models.optimization import OptimizationMachinePlan, OptimizationMarketSale, OptimizationProductPlan, OptimizationRun
 from app.services.datasets import get_active_dataset
+from app.services.project_units import get_project_units
 
 
 ZERO = Decimal("0")
@@ -164,6 +165,7 @@ def create_optimization_run(
             "contract_code": contract_code,
             "flexibility": str(flexibility),
             "currency": "USD",
+            "units": get_project_units(db),
             "objective": "maximize_total_modeled_margin",
             "contract_demand": "mandatory",
             "non_contract_demand": "optional",

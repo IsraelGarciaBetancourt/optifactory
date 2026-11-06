@@ -1,6 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { authenticatedFetch } from "./lib/api";
+import { timeLabels, quantityLabels, type ProjectUnits } from "./lib/project-units";
+import { SettingsModule } from "./components/SettingsModule";
 import { Cable, ChevronRight, Menu, Settings2, X, LogOut, Loader2 } from "lucide-react";
 
 import { ContextModule, ModelModule } from "./components/ContextModelModule";
@@ -20,6 +23,14 @@ import { modules } from "./lib/modules";
 
 export default function Home() {
   const { isLoading, isAuthenticated, user, logout } = useAuth();
+  const [units, setUnits] = useState<ProjectUnits | null>(null);
+  useEffect(() => {
+    if (!isAuthenticated) { setUnits(null); return; }
+    let active = true;
+    authenticatedFetch(`${process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000/api/v1"}/settings/units`, { cache: "no-store" })
+      .then((res) => res.ok ? res.json() : Promise.reject()).then((data: ProjectUnits) => { if (active) setUnits(data); }).catch(() => { if (active) setUnits(null); });
+    return () => { active = false; };
+  }, [isAuthenticated]);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [activeModule, setActiveModule] = useState("context");
   const active = modules.find((module) => module.id === activeModule) ?? modules[0];
@@ -77,6 +88,7 @@ export default function Home() {
             className="icon-button"
             aria-label="Configuración"
             title="Configuración"
+            onClick={() => selectModule("settings")}
           >
             <Settings2 size={20} />
           </button>
@@ -93,7 +105,8 @@ export default function Home() {
       </header>
 
       <div className="dashboard-content">
-        {active.id === "context" ? <ContextModule onNavigate={selectModule} /> : active.id === "model" ? <ModelModule /> : active.id === "etl" ? <EtlModule /> : active.id === "products" ? <ProductsMachineryModule /> : active.id === "demand" ? <DemandSalesModule /> : active.id === "costs" ? <EconomicAnalysisModule /> : active.id === "optimization" ? <ProductionOptimizationModule /> : active.id === "planning" ? <MachineryPlanningModule /> : active.id === "inventory" ? <InventoryModule /> : active.id === "simulation" ? <FactoryVisualizationModule /> : active.id === "scenarios" ? <ScenarioReportsModule key="scenarios" mode="scenarios" /> : active.id === "reports" ? <ScenarioReportsModule key="reports" mode="reports" /> : <ModulePlaceholder module={active} />}
+        {units && active.id !== "settings" && <p className="project-units-indicator">Unidades actuales del proyecto: USD · tiempo: {timeLabels[units.time_unit] ?? "Sin confirmar"} · cantidad: {quantityLabels[units.quantity_unit] ?? "Sin confirmar"}. Las corridas guardadas conservan sus propios supuestos.</p>}
+        {active.id === "settings" ? <SettingsModule onSaved={setUnits} /> : active.id === "context" ? <ContextModule onNavigate={selectModule} /> : active.id === "model" ? <ModelModule /> : active.id === "etl" ? <EtlModule /> : active.id === "products" ? <ProductsMachineryModule /> : active.id === "demand" ? <DemandSalesModule /> : active.id === "costs" ? <EconomicAnalysisModule /> : active.id === "optimization" ? <ProductionOptimizationModule /> : active.id === "planning" ? <MachineryPlanningModule /> : active.id === "inventory" ? <InventoryModule /> : active.id === "simulation" ? <FactoryVisualizationModule /> : active.id === "scenarios" ? <ScenarioReportsModule key="scenarios" mode="scenarios" /> : active.id === "reports" ? <ScenarioReportsModule key="reports" mode="reports" /> : <ModulePlaceholder module={active} />}
       </div>
     </section>
   </main>;

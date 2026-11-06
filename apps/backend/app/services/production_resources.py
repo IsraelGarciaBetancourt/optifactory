@@ -8,6 +8,7 @@ from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 
 from app.models import domain
+from app.models.etl import DatasetRecord
 from app.services.datasets import NoActiveDatasetError, get_active_dataset
 
 
@@ -154,6 +155,7 @@ def build_production_resources_overview(db: Session) -> dict[str, Any]:
         (row.overtime for row in capacity_rows), Decimal("0")
     )
 
+    simulation = db.scalar(select(DatasetRecord.payload).where(DatasetRecord.dataset_id == dataset_id, DatasetRecord.source_table_name == "SimulationConfig"))
     return {
         "dataset": {
             "id": dataset.id,
@@ -177,4 +179,5 @@ def build_production_resources_overview(db: Session) -> dict[str, Any]:
         "stages": stage_values,
         "products": products_payload,
         "machines": machines_payload,
+        "simulation": simulation,
     }

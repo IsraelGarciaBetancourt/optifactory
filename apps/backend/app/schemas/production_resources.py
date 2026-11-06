@@ -1,6 +1,7 @@
 from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
+from typing import Any
 
 from pydantic import BaseModel
 
@@ -67,3 +68,4 @@ class ProductionResourcesOverviewResponse(BaseModel):
     stages: list[int]
     products: list[ProductResourceResponse]
     machines: list[MachineResourceResponse]
+    simulation: dict[str, Any] | None = None

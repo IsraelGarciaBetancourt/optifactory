@@ -79,6 +79,14 @@ def _relationship_targets(content: bytes) -> dict[str, str]:
     return {relationship.attrib["Id"]: relationship.attrib["Target"] for relationship in root}
 
 
+def _resolve_part(base: str, target: str) -> str:
+    """Resolve both package-root and relative OOXML relationship targets."""
+    path = normpath(target.lstrip("/") if target.startswith("/") else join(base, target))
+    if path == ".." or path.startswith("../"):
+        raise WorkbookInspectionError("La relación del XLSX apunta fuera del archivo.")
+    return path
+
+
 def _formula_cells(workbook: ZipFile, sheet_paths: dict[str, str]) -> dict[str, set[str]]:
     formulas: dict[str, set[str]] = {}
     formula_tag = f"{{{MAIN_NS}}}f"
@@ -121,7 +129,7 @@ def inspect_workbook(path: Path, *, max_uncompressed_bytes: int = 2_000_000_000)
                 target = workbook_relationships.get(relationship_id)
                 if target is None:
                     raise WorkbookInspectionError(f"No se encontró relación para la hoja {sheet.attrib['name']}.")
-                sheet_paths[sheet.attrib["name"]] = normpath(join("xl", target))
+                sheet_paths[sheet.attrib["name"]] = _resolve_part("xl", target)
 
             descriptors: list[TableDescriptor] = []
             for sheet_name, sheet_path in sheet_paths.items():
@@ -134,7 +142,7 @@ def inspect_workbook(path: Path, *, max_uncompressed_bytes: int = 2_000_000_000)
                     if not relationship.attrib["Type"].endswith("/table"):
                         continue
                     target = relationships[relationship.attrib["Id"]]
-                    table_path = normpath(join(dirname(sheet_path), target))
+                    table_path = _resolve_part(dirname(sheet_path), target)
                     table_root = ET.fromstring(workbook.read(table_path))
                     columns = tuple(
                         column.attrib["name"]

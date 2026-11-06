@@ -227,26 +227,17 @@ PYTHONPATH=apps/backend pytest apps/backend/tests
 Las pruebas del contrato verifican, entre otros puntos, que el archivo de
 prueba contiene 23 tablas, 1.442 registros de origen y 7 celdas con fórmulas.
 
-## Documentación funcional
+## Documentación
 
-- [`docs/RESUMEN_ETL_IMPLEMENTADO.md`](docs/RESUMEN_ETL_IMPLEMENTADO.md)
-- [`docs/MODULO_02_PRODUCTOS_MAQUINARIA.md`](docs/MODULO_02_PRODUCTOS_MAQUINARIA.md)
-- [`docs/MODULO_03_DEMANDA_VENTAS.md`](docs/MODULO_03_DEMANDA_VENTAS.md)
-- [`docs/MODULO_04_COSTOS_RENTABILIDAD.md`](docs/MODULO_04_COSTOS_RENTABILIDAD.md)
-- [`docs/MODULO_05_OPTIMIZACION_PRODUCCION.md`](docs/MODULO_05_OPTIMIZACION_PRODUCCION.md)
-- [`docs/MODULO_06_PLANIFICACION_MAQUINARIA.md`](docs/MODULO_06_PLANIFICACION_MAQUINARIA.md)
-- [`docs/MODULO_07_INVENTARIOS.md`](docs/MODULO_07_INVENTARIOS.md)
-- [`docs/optimization-assumptions.md`](docs/optimization-assumptions.md)
-- [`docs/MODULOS_08_09_10_SIMULACION_REPORTES.md`](docs/MODULOS_08_09_10_SIMULACION_REPORTES.md)
+Consulta el [índice de documentación](docs/README.md) para encontrar guías, módulos, planes y notas de datos.
 
 ## Estructura del repositorio
 
 ```text
 apps/backend/                 API, ETL, modelos, migraciones y pruebas
 apps/web/                     aplicación Next.js
+docs/                         documentación organizada por tema
 docs/Data_de_Prueba/          archivos XLSX de prueba
-docs/GUIA_DESARROLLO_LOCAL.md guía detallada de instalación local
-docs/PLAN_IMPLEMENTACION_MODULO_ETL.md plan técnico del ETL
 scripts/                      arranque, migraciones y comprobaciones
 .env.example                  variables de entorno de referencia
 ```
@@ -281,14 +272,5 @@ unidad física de tiempos y capacidades continúa marcada como no confirmada.
 
 ## Documentación adicional
 
-- [Guía de desarrollo local](docs/GUIA_DESARROLLO_LOCAL.md)
-- [Plan de implementación del módulo ETL](docs/PLAN_IMPLEMENTACION_MODULO_ETL.md)
-- [Módulo 02: productos y maquinaria](docs/MODULO_02_PRODUCTOS_MAQUINARIA.md)
-- [Módulo 03: demanda y ventas](docs/MODULO_03_DEMANDA_VENTAS.md)
-- [Módulo 04: costos y rentabilidad modelada](docs/MODULO_04_COSTOS_RENTABILIDAD.md)
-- [Módulo 05: optimización de producción](docs/MODULO_05_OPTIMIZACION_PRODUCCION.md)
-- [Módulo 06: planificación de maquinaria](docs/MODULO_06_PLANIFICACION_MAQUINARIA.md)
-- [Módulo 07: inventarios](docs/MODULO_07_INVENTARIOS.md)
-- [Diccionario de datos y estado de unidades](docs/data-dictionary.md)
-- [Supuestos de optimización](docs/optimization-assumptions.md)
+- [Índice de documentación](docs/README.md)
 - [Contexto funcional y arquitectura](AGENT_CONTEXT_FABRICA_CABLES_IO.md)

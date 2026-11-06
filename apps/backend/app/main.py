@@ -11,6 +11,7 @@ from .api.v1 import (
     production_optimization_router,
     production_resources_router,
 )
+from .api.v1.project_settings import router as project_settings_router
 from .api.deps import get_current_user
 from .config import get_settings
 
@@ -24,6 +25,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(auth_router, prefix="/api/v1")
+app.include_router(project_settings_router, prefix="/api/v1", dependencies=[Depends(get_current_user)])
 app.include_router(dataset_imports_router, prefix="/api/v1", dependencies=[Depends(get_current_user)])
 app.include_router(production_resources_router, prefix="/api/v1", dependencies=[Depends(get_current_user)])
 app.include_router(commercial_data_router, prefix="/api/v1", dependencies=[Depends(get_current_user)])

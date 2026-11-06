@@ -247,3 +247,19 @@ def test_capacities_use_first_period_for_each_machine() -> None:
         assert all(row.regular_capacity == 100 and row.overtime_capacity == 20 for row in result.machine_plans)
         source = db.execute(select(domain.machine_capacities.c.regular_time).where(domain.machine_capacities.c.dataset_id == dataset.id, domain.machine_capacities.c.period == 2)).scalar_one()
         assert source == 40
+
+
+def test_run_keeps_units_configured_at_creation() -> None:
+    from app.models.project_settings import ProjectUnits
+    with make_session() as db:
+        seed_optimization_dataset(db)
+        units = ProjectUnits(id=1, time_unit="minutes", quantity_unit="meters")
+        db.add(units); db.commit()
+        run = create_optimization_run(db, scenario=1, contract_code="QF", flexibility=Decimal("0.1"))
+        units.time_unit = "hours"
+        db.commit()
+        result = execute_optimization_run(db, run.id)
+        assert result.input_snapshot["units"] == {"currency": "USD", "time_unit": "minutes", "quantity_unit": "meters"}
+        reference = execute_optimization_run(db, create_contract_only_reference(db, result.id).id)
+        assert reference.input_snapshot["units"] == result.input_snapshot["units"]
+        assert reference.objective_value < result.objective_value

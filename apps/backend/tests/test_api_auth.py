@@ -13,7 +13,7 @@ from app.models.user import User
 from app.services.auth import create_access_token
 
 
-def request(method: str, path: str, token: str | None = None) -> int:
+def request(method: str, path: str, token: str | None = None, body: bytes = b"{}") -> int:
     async def invoke() -> int:
         headers = [(b"host", b"testserver"), (b"content-type", b"application/json")]
         if token:
@@ -23,7 +23,7 @@ def request(method: str, path: str, token: str | None = None) -> int:
                  "headers": headers, "server": ("testserver", 80), "client": ("127.0.0.1", 1234), "root_path": ""}
         messages = []
         async def receive():
-            return {"type": "http.request", "body": b"{}", "more_body": False}
+            return {"type": "http.request", "body": body, "more_body": False}
         async def send(message):
             messages.append(message)
         await app(scope, receive, send)
@@ -81,6 +81,32 @@ def test_viewer_can_read_but_only_admin_can_start_jobs_or_change_datasets() -> N
                 assert request("POST", path, viewer_token) == 403
             assert request("POST", "/api/v1/production-optimization/runs", admin_token) == 422
             assert request("POST", f"/api/v1/datasets/{uuid4()}/activate", admin_token) == 404
+        finally:
+            app.dependency_overrides.clear()
+    engine.dispose()
+
+
+def test_project_units_require_admin_to_edit_and_reject_invalid_values() -> None:
+    from app.services.project_units import get_project_units
+    engine = create_engine("sqlite+pysqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        viewer = User(id=uuid4(), username="reader", email="reader@example.org", hashed_password="unused", role="viewer", is_active=True)
+        admin = User(id=uuid4(), username="editor", email="editor@example.org", hashed_password="unused", role="admin", is_active=True)
+        db.add_all([viewer, admin]); db.commit()
+        admin_token, viewer_token = create_access_token(admin), create_access_token(viewer)
+        app.dependency_overrides[get_db] = lambda: db
+        try:
+            body = b'{"time_unit":"hours","quantity_unit":"meters"}'
+            assert request("GET", "/api/v1/settings/units") in (401, 403)
+            assert request("GET", "/api/v1/settings/units", viewer_token) == 200
+            assert request("PUT", "/api/v1/settings/units", viewer_token, body) == 403
+            assert get_project_units(db)["time_unit"] == "unconfirmed"
+            assert request("PUT", "/api/v1/settings/units", admin_token, body) == 200
+            assert get_project_units(db) == {"currency": "USD", "time_unit": "hours", "quantity_unit": "meters"}
+            assert request("PUT", "/api/v1/settings/units", admin_token, b'{"time_unit":"invalid","quantity_unit":"meters"}') == 422
+            assert get_project_units(db)["time_unit"] == "hours"
+            assert request("PUT", "/api/v1/settings/units", admin_token, b'{"time_unit":"hours","quantity_unit":"meters","currency":"EUR"}') == 422
         finally:
             app.dependency_overrides.clear()
     engine.dispose()

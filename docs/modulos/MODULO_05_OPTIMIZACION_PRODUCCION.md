@@ -114,7 +114,7 @@ cumplirse completamente. La demanda no contractual es una decisión del modelo.
   unidad física sigue sin confirmarse y no se rotula como horas o segundos.
 
 Estas reglas están registradas también en
-[`optimization-assumptions.md`](optimization-assumptions.md).
+[`optimization-assumptions.md`](../guias/optimization-assumptions.md).
 
 ## 5. Flujo asíncrono
 

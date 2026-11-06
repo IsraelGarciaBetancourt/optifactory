@@ -18,6 +18,7 @@ from app.config import get_settings
 from app.etl.contracts.cable_dataset_v1 import CONTRACT_BY_TABLE, CONTRACT_VERSION, TABLE_CONTRACTS, TableContract
 from app.etl.inspection import TableDescriptor, WorkbookInspectionError, inspect_workbook
 from app.etl.materialize import TARGET_TABLE_BY_SOURCE, materialize_dataset
+from app.etl.simulation_data import SHEETS as SIMULATION_SHEETS, SimulationDataError, read_simulation_data
 from app.models.etl import Dataset, DatasetImport, DatasetRecord, ImportBlock, ImportValidationIssue
 
 settings = get_settings()
@@ -211,6 +212,29 @@ def build_workbook_preview(path: Path, *, sample_size: int = 10) -> dict[str, An
                     "sample_rows": rows,
                 }
             )
+        if set(SIMULATION_SHEETS) & set(inspection.sheets):
+            try:
+                baseline = {}
+                for name in ("Products", "Machines", "Products_Stages", "Products_Machines", "Op_Times_Costs", "Op_Capacities"):
+                    contract = CONTRACT_BY_TABLE[name]
+                    descriptor = descriptors[(contract.sheet_name, name)]
+                    data = workbook[contract.sheet_name].iter_rows(min_row=descriptor.cell_range.min_row + 1, max_row=descriptor.cell_range.max_row, min_col=descriptor.cell_range.min_col, max_col=descriptor.cell_range.max_col, values_only=True)
+                    baseline[name] = [{col.name: transform_value(row[i], col.logical_type) for i, col in enumerate(contract.columns)} for row in data]
+                simulation = read_simulation_data(path, baseline)
+                if simulation:
+                    issues.append({"severity": "info", "message": f"Se detectaron datos de simulación para {len(simulation['products'])} productos."})
+                    for sheet_name, headers in SIMULATION_SHEETS.items():
+                        sheet = workbook[sheet_name]
+                        raw_rows = [(number, [cell.value for cell in row]) for number, row in enumerate(sheet.iter_rows(min_row=6, max_col=len(headers)), start=6) if any(cell.value is not None for cell in row)]
+                        preview_tables.append({
+                            "sheet_name": sheet_name, "source_table_name": sheet_name,
+                            "physical_target_table": "dataset_records · configuración de simulación",
+                            "row_count": len(raw_rows), "range": f"A5:{get_column_letter(len(headers))}{5 + len(raw_rows)}",
+                            "columns": [{"name": header, "logical_type": "dato de simulación"} for header in headers],
+                            "sample_rows": [{"_source_row": number, **dict(zip(headers, values))} for number, values in raw_rows[:sample_size]],
+                        })
+            except (SimulationDataError, ValueError, KeyError) as error:
+                issues.append({"severity": "fatal", "message": f"Datos de simulación: {error}"})
     finally:
         workbook.close()
 
@@ -689,6 +713,17 @@ def process_import(session: Session, import_id: UUID) -> DatasetImport:
     _validate_references(session, dataset_import, blocks)
     _validate_periods(session, dataset_import, blocks)
     _normalise_probabilities(session, dataset_import, blocks)
+    try:
+        baseline = {
+            name: list(session.scalars(select(DatasetRecord.payload).where(DatasetRecord.import_id == import_id, DatasetRecord.source_table_name == name)))
+            for name in ("Products", "Machines", "Products_Stages", "Products_Machines", "Op_Times_Costs", "Op_Capacities")
+        }
+        simulation = read_simulation_data(source_path, baseline)
+        if simulation is not None:
+            session.add(DatasetRecord(import_id=import_id, source_table_name="SimulationConfig", source_row=5, natural_key="simulation-v1", payload=simulation, formula_columns=[]))
+            _issue(session, dataset_import, severity="info", rule_code="SIMULATION_DATA_IMPORTED", message=f"Se importaron datos de simulación para {len(simulation['products'])} productos.")
+    except SimulationDataError as error:
+        _issue(session, dataset_import, severity="fatal", rule_code="INVALID_SIMULATION_DATA", message=str(error))
     dataset_import.source_metadata = {
         "sheets": list(inspection.sheets),
         "table_count": len(inspection.tables),

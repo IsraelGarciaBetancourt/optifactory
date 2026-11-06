@@ -171,8 +171,8 @@ Frontend:
 
 Documentación relacionada:
 
-- `docs/data-dictionary.md`;
-- `docs/optimization-assumptions.md`.
+- [`data-dictionary.md`](../guias/data-dictionary.md);
+- [`optimization-assumptions.md`](../guias/optimization-assumptions.md).
 
 ## 9. Verificación
 

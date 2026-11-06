@@ -180,7 +180,7 @@ La consulta real a PostgreSQL devolvió:
   producto–cliente presentes en las tablas normalizadas.
 
 Las unidades y su estado están descritas en
-[`data-dictionary.md`](data-dictionary.md).
+[`data-dictionary.md`](../guias/data-dictionary.md).
 
 ## 9. Componentes implementados
 

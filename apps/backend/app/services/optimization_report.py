@@ -29,6 +29,15 @@ def _flatten(value: Any, path: str = ""):
         yield path, value
 
 
+def _run_units(run: OptimizationRun) -> str:
+    units = (run.input_snapshot or {}).get("units")
+    if not units:
+        return "No registradas en esta corrida"
+    time = {"unconfirmed": "sin confirmar", "seconds": "segundos", "minutes": "minutos", "hours": "horas"}
+    quantity = {"unconfirmed": "sin confirmar", "units": "unidades", "meters": "metros", "kilometers": "kilómetros"}
+    return f"Moneda: {units.get('currency', 'no registrada')}; tiempo: {time.get(units.get('time_unit'), 'no registrado')}; cantidad: {quantity.get(units.get('quantity_unit'), 'no registrada')}"
+
+
 def build_optimization_workbook(run: OptimizationRun) -> bytes:
     if run.status != "succeeded":
         raise ValueError("Solo se pueden exportar ejecuciones completadas.")
@@ -42,7 +51,8 @@ def build_optimization_workbook(run: OptimizationRun) -> bytes:
         ("solver", run.solver_name), ("version_solver", run.solver_version),
         ("inicio", run.started_at.isoformat() if run.started_at else ""),
         ("fin", run.finished_at.isoformat() if run.finished_at else ""),
-        ("alcance", "Simulación académica. USD es un supuesto; la unidad de tiempo no está confirmada."),
+        ("alcance", "Simulación académica. Las unidades son supuestos del proyecto y no convierten los valores de origen."),
+        ("unidades_corrida", _run_units(run)),
         ("fuente_del_caso_de_referencia", "https://data.mendeley.com/datasets/ggfv832bgs/1"),
     ]:
         summary.append([_safe(key), _safe(val)])
@@ -105,9 +115,10 @@ def build_optimization_pdf(run: OptimizationRun) -> bytes:
     paragraph("OptiFactory · Informe de ejecución", "Title")
     paragraph(f"Corrida {run.id} · Dataset {run.dataset_id} · Escenario {run.scenario} · Contrato {run.contract_code} · Flexibilidad {run.flexibility}")
     paragraph(f"Estado: {run.status} · Solver: {run.solver_name} {run.solver_version or ''} · Finalizada: {run.finished_at.isoformat() if run.finished_at else 'no disponible'}")
-    paragraph("Caso académico: los resultados son simulaciones, no resultados históricos. USD es un supuesto del proyecto y la unidad física de tiempo no está confirmada.")
+    paragraph("Caso académico: los resultados son simulaciones, no resultados históricos. Las unidades son supuestos y no convierten los datos de origen.")
     paragraph("Fuente del caso de referencia: https://data.mendeley.com/datasets/ggfv832bgs/1 · CC BY 4.0")
     snapshot = run.input_snapshot or {}
+    paragraph(f"Unidades de la corrida: {_run_units(run)}")
     paragraph(f"Tipo de plan: {snapshot.get('plan_type', 'no registrado')} · Corrida de origen: {snapshot.get('experiment_source_run_id', snapshot.get('reference_for_run_id', 'no aplica'))}")
     paragraph(f"Archivo: {snapshot.get('original_filename', 'no registrado')} · SHA-256: {snapshot.get('source_sha256', 'no registrado')}")
     paragraph(f"Huella de coeficientes: {snapshot.get('model_data_sha256', 'no disponible')} · Pyomo: {snapshot.get('pyomo_version', 'no registrado')}")

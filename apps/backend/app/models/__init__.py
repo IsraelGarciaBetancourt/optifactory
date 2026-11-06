@@ -2,6 +2,7 @@ from .etl import Dataset, DatasetImport, DatasetRecord, ImportBlock, ImportValid
 from . import domain
 from .optimization import OptimizationMachinePlan, OptimizationMarketSale, OptimizationProductPlan, OptimizationRun
 from .user import User
+from .project_settings import ProjectUnits
 
 __all__ = [
     "Dataset",

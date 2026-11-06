@@ -43,6 +43,8 @@ indicadores presentan:
 - ruta ordenada de etapas;
 - máquinas asociadas al producto;
 - tiempo de procesamiento producto–máquina;
+- cuando el dataset contiene hojas de simulación, asignación propuesta por etapa,
+  tiempos de traslado, datos de lotes y consumos de material;
 - identificación explícita de unidades no confirmadas.
 
 ### Máquinas
@@ -50,6 +52,7 @@ indicadores presentan:
 - búsqueda y selección por código de máquina;
 - productos que puede procesar cada equipo;
 - tiempo registrado para cada combinación producto–máquina;
+- asignaciones propuestas de etapas y posición visual importada, cuando están disponibles;
 - capacidad regular y extraordinaria de cada periodo;
 - totales de capacidad para el horizonte completo.
 
@@ -73,7 +76,8 @@ Devuelve una vista agrupada del dataset activo con:
 - indicadores generales;
 - catálogo de periodos y etapas;
 - productos con rutas y máquinas asociadas;
-- máquinas con productos, tiempos y capacidades mensuales.
+- máquinas con productos, tiempos y capacidades mensuales;
+- datos de simulación validados de la versión activa, cuando se importaron.
 
 Si no hay un dataset activo, responde con `404` y un mensaje funcional. El
 endpoint es de solo lectura.
@@ -92,13 +96,16 @@ endpoint es de solo lectura.
 | `product_machines` | Compatibilidad producto–máquina |
 | `operation_times` | Tiempo de procesamiento por combinación |
 | `machine_capacities` | Capacidad regular y extraordinaria por periodo |
+| `dataset_records` | Configuración de simulación validada, si el Excel la incluye |
 
 Todas las consultas se filtran por el mismo `dataset_id` activo.
 
 ## 6. Reglas de interpretación
 
 - Una etapa no se considera automáticamente equivalente a una máquina.
-- La ruta se obtiene únicamente de `product_stages` y su `sequence_order`.
+- El orden original procede de `product_stages` y su `sequence_order`; las
+  asignaciones etapa–máquina pueden proceder de `Sim_Rutas` y se presentan como
+  propuestas, con su procedencia, hasta que se validen con la fábrica.
 - La compatibilidad se obtiene de `product_machines`.
 - El tiempo de procesamiento se enlaza por `dataset_id`, producto y máquina.
 - No se inventan unidades para tiempos o capacidades.
@@ -108,7 +115,7 @@ Todas las consultas se filtran por el mismo `dataset_id` activo.
   `M2` aparece antes de `M10`.
 
 El estado de las unidades está documentado en
-[`data-dictionary.md`](data-dictionary.md).
+[`data-dictionary.md`](../guias/data-dictionary.md).
 
 ## 7. Componentes implementados
 

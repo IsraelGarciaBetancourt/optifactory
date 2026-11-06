@@ -374,7 +374,7 @@ Este es el **modelo lógico inicial**, no una orden de crear decenas de tablas v
 8. Un archivo reimportado **no debe sobrescribir silenciosamente** la versión anterior.
 9. **No inventar registros** para rellenar combinaciones producto–mercado que no existen en la fuente.
 
-**Advertencia económica:** no inferir moneda/unidades por los encabezados. Crear archivo `docs/data-dictionary.md` que documente unidades confirmadas, supuestas o desconocidas. Registrar explícitamente cualquier hipótesis necesaria.
+**Advertencia económica:** no inferir moneda/unidades por los encabezados. Crear archivo `docs/guias/data-dictionary.md` que documente unidades confirmadas, supuestas o desconocidas. Registrar explícitamente cualquier hipótesis necesaria.
 
 ---
 
@@ -618,7 +618,7 @@ El agente debe considerar el prototipo demostrable **solo cuando**:
 6. Mantén el código modular y probado. Separar las clases/funciones del solver del framework FastAPI.
 7. Usa **Redis + Celery** para los cálculos largos; Postgres para resultados duraderos y trazabilidad.
 8. No afirmes ahorros reales: presenta **comparaciones modeladas y reproducibles**.
-9. Explica decisiones de modelado y ambigüedades en `docs/optimization-assumptions.md`, en vez de ocultarlas.
+9. Explica decisiones de modelado y ambigüedades en `docs/guias/optimization-assumptions.md`, en vez de ocultarlas.
 10. **Empieza por la Fase 0 y Fase 1** y deja un entorno funcional con datos importados antes de añadir complejidad.
 
 ### Referencias de implementación

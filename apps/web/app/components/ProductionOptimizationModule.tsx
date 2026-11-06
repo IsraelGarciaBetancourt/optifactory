@@ -12,6 +12,7 @@ import {
   Bar, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 
+import { timeLabels, quantityLabels, type ProjectUnits } from "../lib/project-units";
 import { RunExplanation } from "./RunExplanation";
 
 import type {
@@ -215,9 +216,10 @@ export function ProductionOptimizationModule() {
         </div>
       </section>
 
-      <section className="optimization-assumption"><BadgeDollarSign size={18} /><p><strong>Resultados en USD.</strong> La moneda es un supuesto del proyecto. La capacidad regular y extraordinaria de cada máquina se mantiene constante con los valores del primer periodo. La unidad física de tiempo no está confirmada.</p><span>HiGHS + Pyomo</span></section>
+      <section className="optimization-assumption"><BadgeDollarSign size={18} /><p><strong>Resultados en USD.</strong> La moneda es un supuesto del proyecto. La capacidad regular y extraordinaria de cada máquina se mantiene constante con los valores del primer periodo. El archivo fuente no confirma la unidad física de tiempo; consulta la configuración de la corrida.</p><span>HiGHS + Pyomo</span></section>
 
       {run && <RunStatus run={run} />}
+      {run && <p className="project-units-indicator">Unidades registradas en esta corrida: {run.input_snapshot.units ? `USD · tiempo: ${timeLabels[(run.input_snapshot.units as ProjectUnits).time_unit] ?? "Sin confirmar"} · cantidad: ${quantityLabels[(run.input_snapshot.units as ProjectUnits).quantity_unit] ?? "Sin confirmar"}` : "no registradas; la corrida es anterior a la configuración"}. Son supuestos sin conversión de datos.</p>}
       {run?.status === "succeeded" && run.input_snapshot.capacity_policy !== "first_period_constant_per_machine" && <section className="data-caveat"><AlertTriangle size={18} /><div><strong>Corrida anterior</strong><p>Esta ejecución no registra la política actual de capacidad constante. Sus resultados pueden usar disponibilidades variables; vuelve a optimizar para aplicar la regla vigente.</p></div></section>}
 
       {run?.status === "succeeded" && <>

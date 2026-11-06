@@ -1,5 +1,20 @@
 export type NumericValue = number | string;
 
+export type ImportedSimulation = {
+  schemaVersion: number;
+  transportTime: NumericValue;
+  maxLots: number;
+  speed: NumericValue;
+  provenance: string;
+  machines: Record<string, { x: NumericValue; z: NumericValue; origin: string }>;
+  materials: Array<{ code: string; description: string; stock: NumericValue; unit: string; origin: string }>;
+  products: Array<{
+    code: string; enabled: boolean; quantity: NumericValue; batchSize: NumericValue; arrivalInterval: NumericValue; firstArrival: NumericValue; origin: string;
+    materials: Array<{ material: string; perUnit: NumericValue; unit: string; origin: string }>;
+    operations: Array<{ stage: number; order: number; machine: string; timePerUnit: NumericValue; origin: string; transferTime?: NumericValue }>;
+  }>;
+};
+
 export type ProductRouteStage = {
   stage: number;
   sequence_order: number;
@@ -31,6 +46,7 @@ export type MachineResource = {
 };
 
 export type ProductionResourcesOverview = {
+  simulation?: ImportedSimulation | null;
   dataset: {
     id: string;
     original_filename: string;

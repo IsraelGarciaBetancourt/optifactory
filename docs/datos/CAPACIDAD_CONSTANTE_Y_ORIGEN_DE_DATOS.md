@@ -12,7 +12,7 @@ En una planta real, la disponibilidad de una máquina podría variar entre meses
 
 ## 2. De dónde salen los datos
 
-El archivo de referencia es [`Data_Short.xlsx`](Data_de_Prueba/Data_Short.xlsx), hoja **`Operations`**, tabla **`Op_Capacities`**. Sus columnas son:
+El archivo de referencia es [`Data_Short.xlsx`](../Data_de_Prueba/Data_Short.xlsx), hoja **`Operations`**, tabla **`Op_Capacities`**. Sus columnas son:
 
 | Columna del Excel | Significado utilizado en el proyecto |
 |---|---|
@@ -78,7 +78,7 @@ La capacidad fija es un límite de tiempo disponible en la escala del modelo, no
 
 ## 5. Dónde se aplica y cómo se conserva
 
-- El cambio se aplica al cargar los datos para el optimizador en [`production_optimization.py`](../apps/backend/app/services/production_optimization.py). Se verifica primero que existan registros para todas las combinaciones máquina–período; luego se toman los valores del primer período de cada máquina.
+- El cambio se aplica al cargar los datos para el optimizador en [`production_optimization.py`](../../apps/backend/app/services/production_optimization.py). Se verifica primero que existan registros para todas las combinaciones máquina–período; luego se toman los valores del primer período de cada máquina.
 - La pantalla **Productos y maquinaria → Capacidad constante** presenta los límites que usa el modelo. La ficha de cada máquina permite consultar las disponibilidades originales del Excel.
 - Cada ejecución nueva registra la política `first_period_constant_per_machine`, el período de referencia y los coeficientes efectivos en su instantánea. Los reportes conservan esa trazabilidad.
 - Las ejecuciones anteriores pueden contener capacidad variable. La interfaz las identifica como anteriores; para aplicar la nueva regla es necesario ejecutar otra vez el optimizador.
@@ -114,7 +114,7 @@ La prueba automatizada del escenario 1 comprueba el objetivo de **39.534,6628832
 
 ## 9. Comprobación técnica
 
-La prueba de regresión está en [`test_reference_dataset.py`](../apps/backend/tests/test_reference_dataset.py). Desde la raíz del proyecto se puede ejecutar:
+La prueba de regresión está en [`test_reference_dataset.py`](../../apps/backend/tests/test_reference_dataset.py). Desde la raíz del proyecto se puede ejecutar:
 
 ```bash
 PYTHONPATH=apps/backend .venv/bin/pytest apps/backend/tests/test_reference_dataset.py -q

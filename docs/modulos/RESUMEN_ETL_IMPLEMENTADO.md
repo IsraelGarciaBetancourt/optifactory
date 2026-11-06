@@ -240,6 +240,6 @@ El ETL se ejecuta sin Docker utilizando:
 - worker Celery;
 - frontend Next.js.
 
-Para desarrollo, consultar [GUIA_DESARROLLO_LOCAL.md](GUIA_DESARROLLO_LOCAL.md).
+Para desarrollo, consultar [GUIA_DESARROLLO_LOCAL.md](../guias/GUIA_DESARROLLO_LOCAL.md).
 El plan detallado y el perfil de las 23 tablas están en
-[PLAN_IMPLEMENTACION_MODULO_ETL.md](PLAN_IMPLEMENTACION_MODULO_ETL.md).
+[PLAN_IMPLEMENTACION_MODULO_ETL.md](../planes/PLAN_IMPLEMENTACION_MODULO_ETL.md).
