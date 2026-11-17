@@ -1,4 +1,7 @@
 celery[redis]==5.4.0
+# Keep the Redis transport compatible with Celery 5.4's redis-py dependency.
+kombu==5.4.2
+redis==5.3.1
 fastapi==0.115.6
 psycopg[binary]==3.2.3
 SQLAlchemy==2.0.37
