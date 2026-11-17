@@ -1,15 +1,15 @@
 "use client";
 
-import { Suspense, useEffect, useMemo } from "react";
-import { Canvas, useThree } from "@react-three/fiber";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Html, OrbitControls, useGLTF } from "@react-three/drei";
 import { Color, Material, Mesh, MeshStandardMaterial, OrthographicCamera, Vector3 } from "three";
-import type { SimulationConfig, SimulationSnapshot } from "../../lib/factory-simulation";
+import type { SimulationConfig, SimulationSnapshot, TransferEvent } from "../../lib/factory-simulation";
 import type { ImportedSimulation } from "../../lib/production-resources-types";
 
 export type SceneMachine = { code: string; associated: boolean; utilization: number | null };
 type PositionedMachine = SceneMachine & { x: number; z: number; color: string; model: string; order: number | null; trackX?: number; trackZ?: number };
-type FactorySceneProps = { machines: SceneMachine[]; selected: string; onSelect: (code: string) => void; config: SimulationConfig | null; snapshot: SimulationSnapshot | null; layout?: ImportedSimulation["machines"] };
+type FactorySceneProps = { machines: SceneMachine[]; selected: string; onSelect: (code: string) => void; config: SimulationConfig | null; snapshot: SimulationSnapshot | null; transfers: TransferEvent[]; playing: boolean; layout?: ImportedSimulation["machines"] };
 
 const base = "/models/factory-kit/";
 const models = ["machine", "machine-window", "machine-fortified", "machine-window-bar", "machine-connection-hole", "machine-connection-pipe"];
@@ -54,7 +54,10 @@ function Machine({ item, selected, onSelect, snapshot }: { item: PositionedMachi
 
 const lotColors = ["#f5b744", "#62c6b9", "#e98875", "#9d8bd2", "#6498d6"];
 
-function Flow({ machines, config, snapshot, input }: { machines: PositionedMachine[]; config: SimulationConfig | null; snapshot: SimulationSnapshot | null; input: [number, number, number] }) {
+function Flow({ machines, config, snapshot, input, transfers, playing }: { machines: PositionedMachine[]; config: SimulationConfig | null; snapshot: SimulationSnapshot | null; input: [number, number, number]; transfers: TransferEvent[]; playing: boolean }) {
+  const [visibleTransfers, setVisibleTransfers] = useState<TransferEvent[]>([]);
+  useEffect(() => { if (transfers.length) setVisibleTransfers((current) => [...current, ...transfers].slice(-80)); }, [transfers]);
+  useEffect(() => { if (!config) setVisibleTransfers([]); }, [config]);
   const { belts, positions } = useMemo(() => {
     const positions = new Map<string, { track: Vector3; entrance: Vector3 }>();
     machines.filter((m) => m.associated && m.trackX !== undefined && m.trackZ !== undefined).forEach((m) => {
@@ -86,13 +89,36 @@ function Flow({ machines, config, snapshot, input }: { machines: PositionedMachi
     }
     return points[0];
   };
+  // Prioriza los lotes que se mueven y limita los símbolos de cada cola.
+  // Los contadores siguen usando el estado completo de la simulación.
+  const queueShown = new Map<string, number>();
+  let materialShown = 0;
+  const visibleLots = [...(snapshot?.lots ?? [])]
+    .sort((a, b) => (a.status === "transport" ? 0 : a.status === "processing" ? 1 : 2) - (b.status === "transport" ? 0 : b.status === "processing" ? 1 : 2))
+    .filter((lot) => {
+      if (lot.status === "waiting_material") return materialShown++ < 6;
+      if (lot.status === "transport") return false;
+      if (lot.status !== "waiting") return true;
+      const shown = queueShown.get(lot.machine) ?? 0;
+      queueShown.set(lot.machine, shown + 1);
+      return shown < 6;
+    }).slice(0, 150);
   return <>
     {belts.map(({ start, end }, index) => {
       const dx = end.x - start.x, dz = end.z - start.z;
       return <Asset key={index} name="conveyor-long" position={[(start.x + end.x) / 2, 0, (start.z + end.z) / 2]} scale={[Math.hypot(dx, dz) / 2, 1, 0.55]} rotation={-Math.atan2(dz, dx)} />;
     })}
     {config && <Html position={[input[0], 0.6, input[2]]} center style={{ pointerEvents: "none" }}><div className="factory-3d-label">Entrada</div></Html>}
-    {snapshot?.lots.slice(0, 150).map((lot) => {
+    {visibleTransfers.map((transfer) => {
+      const target = positions.get(transfer.machine);
+      if (!target) return null;
+      const source = transfer.from === "__entrada__" ? null : positions.get(transfer.from);
+      const points = source ? [source.entrance, source.track, target.track, target.entrance] : [new Vector3(input[0], 0.52, input[2]), target.track, target.entrance];
+      const key = `${transfer.id}:${transfer.startedAt}:${transfer.machine}`;
+      const colorIndex = Math.max(0, config?.products.findIndex((p) => p.code === transfer.product) ?? 0);
+      return <TransferCube key={key} points={points} color={lotColors[colorIndex % lotColors.length]} active={playing || Boolean(snapshot?.complete)} positionAlong={positionAlong} onDone={() => setVisibleTransfers((current) => current.filter((item) => `${item.id}:${item.startedAt}:${item.machine}` !== key))} />;
+    })}
+    {snapshot && visibleLots.map((lot) => {
       const target = positions.get(lot.machine);
       if (!target) return null;
       let point: Vector3;
@@ -119,6 +145,20 @@ function Flow({ machines, config, snapshot, input }: { machines: PositionedMachi
   </>;
 }
 
+function TransferCube({ points, color, active, positionAlong, onDone }: { points: Vector3[]; color: string; active: boolean; positionAlong: (points: Vector3[], fraction: number) => Vector3; onDone: () => void }) {
+  const mesh = useRef<Mesh>(null);
+  const elapsed = useRef(0);
+  const done = useRef(false);
+  useFrame((_, delta) => {
+    if (!active || done.current) return;
+    elapsed.current += Math.min(delta, 0.1);
+    const fraction = Math.min(1, elapsed.current / 1.5);
+    mesh.current?.position.copy(positionAlong(points, fraction));
+    if (fraction >= 1) { done.current = true; onDone(); }
+  });
+  return <mesh ref={mesh} position={points[0]} castShadow><boxGeometry args={[0.32, 0.32, 0.32]} /><meshStandardMaterial color={color} /></mesh>;
+}
+
 function FitCamera({ width, depth }: { width: number; depth: number }) {
   const { camera, size } = useThree();
   useEffect(() => {
@@ -129,7 +169,7 @@ function FitCamera({ width, depth }: { width: number; depth: number }) {
   return null;
 }
 
-export default function FactoryScene({ machines, selected, onSelect, config, snapshot, layout }: FactorySceneProps) {
+export default function FactoryScene({ machines, selected, onSelect, config, snapshot, transfers, playing, layout }: FactorySceneProps) {
   const { positioned, width, depth } = useMemo(() => {
     const associated = machines.filter((machine) => machine.associated);
     const other = machines.filter((machine) => !machine.associated);
@@ -183,7 +223,7 @@ export default function FactoryScene({ machines, selected, onSelect, config, sna
     <mesh position={[-width / 2, 0.5, 0]}><boxGeometry args={[0.18, 1, depth]} /><meshStandardMaterial color="#f4efe6" /></mesh>
     <Suspense fallback={null}>
       {positioned.map((item) => <Machine key={item.code} item={item} selected={selected === item.code} onSelect={() => onSelect(item.code)} snapshot={snapshot} />)}
-      <Flow machines={positioned} config={config} snapshot={snapshot} input={input} />
+      <Flow machines={positioned} config={config} snapshot={snapshot} input={input} transfers={transfers} playing={playing} />
       <Asset name="screen-panel-small" position={[-width / 2 + 0.7, 0, -depth / 2 + 0.65]} scale={0.65} />
       <Asset name="box-large" position={[width / 2 - 0.65, 0, depth / 2 - 0.65]} scale={0.65} />
     </Suspense>

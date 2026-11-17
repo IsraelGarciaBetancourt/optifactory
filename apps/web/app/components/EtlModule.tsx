@@ -1,5 +1,7 @@
 "use client";
 
+import { ModuleGuide } from "./ModuleGuide";
+
 import { authenticatedFetch } from "../lib/api";
 import { useAuth } from "../lib/auth-context";
 
@@ -201,13 +203,14 @@ export function EtlModule() {
   return <div className="module-view etl-module-view">
     {!canEdit && <section className="data-caveat"><div><strong>Acceso de consulta</strong><p>Solo un administrador puede importar o activar datasets.</p></div></section>}
     <section className="module-hero">
-      <div className="module-hero-copy"><p className="eyebrow">Módulo 01</p><div className="module-title-row"><span><ShieldCheck size={23} /></span><h1>ETL y calidad de datos</h1></div><p>Importa archivos XLSX, valida su calidad y administra las versiones normalizadas disponibles para los demás módulos.</p></div>
+      <div className="module-hero-copy"><p className="eyebrow">Módulo 01</p><div className="module-title-row"><span><ShieldCheck size={23} /></span><h1>Carga y revisión de datos</h1></div><p>Carga tu Excel, revisa posibles errores y elige la versión que utilizará el sistema.</p></div>
       <span className="module-status available"><span className="connection-dot" />Operativo</span>
     </section>
+    <ModuleGuide moduleId="etl" />
 
     <section className="etl-metric-grid" aria-label="Estado del ETL">
-      <article><span>Dataset activo</span><strong>{isLoadingOverview ? "…" : activeDataset?.original_filename ?? "Sin dataset"}</strong><small>{activeDataset ? `${activeDataset.source_rows.toLocaleString("es-PE")} filas de origen` : "Importa una versión válida"}</small></article>
-      <article><span>Tablas normalizadas</span><strong>{activeDataset?.table_count ?? 0}</strong><small>{activeDataset ? `${activeDataset.normalized_rows.toLocaleString("es-PE")} registros relacionales` : "PostgreSQL"}</small></article>
+      <article><span>Archivo activo</span><strong>{isLoadingOverview ? "…" : activeDataset?.original_filename ?? "Sin dataset"}</strong><small>{activeDataset ? `${activeDataset.source_rows.toLocaleString("es-PE")} filas de origen` : "Importa una versión válida"}</small></article>
+      <article><span>Tablas preparadas</span><strong>{activeDataset?.table_count ?? 0}</strong><small>{activeDataset ? `${activeDataset.normalized_rows.toLocaleString("es-PE")} registros listos para usar` : "PostgreSQL"}</small></article>
       <article><span>Versiones disponibles</span><strong>{overview?.datasets.length ?? 0}</strong><small>Solo importaciones exitosas</small></article>
       <article><span>Última carga</span><strong className={`metric-status ${lastImport?.status ?? "empty"}`}>{lastImport ? statusText[lastImport.status] ?? lastImport.status : "Sin actividad"}</strong><small>{lastImport ? formatDate(lastImport.created_at) : "Aún no hay importaciones"}</small></article>
     </section>
@@ -216,7 +219,7 @@ export function EtlModule() {
 
     <section className="etl-management-grid">
       <article className="etl-admin-card dataset-admin-card">
-        <div className="section-heading"><div><p className="eyebrow">Fuente de verdad</p><h2>Datasets disponibles</h2></div><Database size={20} /></div>
+        <div className="section-heading"><div><p className="eyebrow">Datos de trabajo</p><h2>Archivos y versiones disponibles</h2></div><Database size={20} /></div>
         {overview?.datasets.length ? <div className="dataset-version-list">{overview.datasets.map((dataset) => <div className={`dataset-version ${dataset.is_active ? "active" : ""}`} key={dataset.id}>
           <span className="dataset-version-icon"><Database size={17} /></span>
           <div><strong>{dataset.original_filename}</strong><small>{dataset.source_rows.toLocaleString("es-PE")} filas · {dataset.table_count} tablas · {formatDate(dataset.created_at)}</small><code>{dataset.id.slice(0, 8)}…</code></div>
@@ -238,22 +241,22 @@ export function EtlModule() {
     <section className="content-grid etl-workflow-grid">
       <article className="focus-card etl-focus-card">
         <div className="section-heading"><div className="heading-icon"><UploadCloud size={22} /></div><div><p className="eyebrow">Nueva versión</p><h2>Importar archivo Excel</h2></div><span className="module-code">XLSX</span></div>
-        <p>El archivo se analiza antes de enviarse al worker. Podrás revisar tablas, columnas y diez filas de ejemplo.</p>
-        <div className="etl-stepper" aria-label="Pasos del proceso ETL"><div className="etl-step current"><span>1</span><strong>Seleccionar</strong><small>Archivo Excel</small></div><div className={`step-line ${preview ? "done" : ""}`} /><div className={`etl-step ${preview ? "current" : ""} ${isQueued ? "done" : ""}`}><span>{isQueued ? <CheckCircle2 size={15} /> : "2"}</span><strong>Revisar</strong><small>Tablas y filas</small></div><div className={`step-line ${isQueued ? "done" : ""}`} /><div className={`etl-step ${isQueued ? "current" : ""}`}><span>{jobStatus?.status === "succeeded" ? <CheckCircle2 size={15} /> : "3"}</span><strong>Cargar</strong><small>PostgreSQL</small></div></div>
-        <label className="upload-label">Archivo de origen <small>Solo XLSX · máximo 300 MB</small></label>
+        <p>Primero revisa una muestra del archivo. Después podrás confirmar la carga o corregirlo antes de continuar.</p>
+        <div className="etl-stepper" aria-label="Pasos del proceso ETL"><div className="etl-step current"><span>1</span><strong>Seleccionar</strong><small>Archivo Excel</small></div><div className={`step-line ${preview ? "done" : ""}`} /><div className={`etl-step ${preview ? "current" : ""} ${isQueued ? "done" : ""}`}><span>{isQueued ? <CheckCircle2 size={15} /> : "2"}</span><strong>Revisar</strong><small>Tablas y filas</small></div><div className={`step-line ${isQueued ? "done" : ""}`} /><div className={`etl-step ${isQueued ? "current" : ""}`}><span>{jobStatus?.status === "succeeded" ? <CheckCircle2 size={15} /> : "3"}</span><strong>Cargar</strong><small>Datos guardados</small></div></div>
+        <label className="upload-label" htmlFor="dataset-file">Archivo de origen <small>Solo XLSX · máximo 300 MB</small></label>
         <div className="etl-uploader">
-          <input ref={fileInput} type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(event) => { setFile(event.target.files?.[0] ?? null); resetImportView(); }} hidden />
+          <input id="dataset-file" aria-label="Archivo Excel para importar" ref={fileInput} type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(event) => { setFile(event.target.files?.[0] ?? null); resetImportView(); }} className="visually-hidden" />
           <button className="file-select" type="button" disabled={!canEdit} onClick={() => fileInput.current?.click()}><FileSpreadsheet size={18} /><span>{file ? file.name : "Selecciona un archivo .xlsx"}</span></button>
           <button className="primary-action" type="button" onClick={previewFile} disabled={!canEdit || !file || isPreviewing}>{isPreviewing ? "Analizando…" : "Analizar archivo"}<ChevronRight size={17} /></button>
         </div>
       </article>
 
       <article className="process-card">
-        <div className="section-heading"><div><p className="eyebrow">Proceso controlado</p><h2>Estado del flujo</h2></div><span className={`ready-badge ${isQueued ? "working" : ""}`}>{isQueued ? statusLabel : "Listo"}</span></div>
+        <div className="section-heading"><div><p className="eyebrow">Proceso controlado</p><h2>Avance de la carga</h2></div><span className={`ready-badge ${isQueued ? "working" : ""}`}>{isQueued ? statusLabel : "Listo"}</span></div>
         <ol className="process-list">
-          <li className={preview ? "process-done" : "process-active"}><span>1</span><div><strong>Previsualización</strong><small>Contrato, tablas y muestras</small></div>{preview ? <CheckCircle2 size={17} /> : <ShieldCheck size={17} />}</li>
-          <li className={isQueued ? "process-active" : ""}><span>2</span><div><strong>Worker ETL</strong><small>Transformación y calidad</small></div>{isQueued ? <Activity size={17} /> : <Clock3 size={17} />}</li>
-          <li className={jobStatus?.status === "succeeded" ? "process-done" : ""}><span>3</span><div><strong>PostgreSQL</strong><small>Versión normalizada y trazable</small></div>{jobStatus?.status === "succeeded" ? <CheckCircle2 size={17} /> : <Database size={17} />}</li>
+          <li className={preview ? "process-done" : "process-active"}><span>1</span><div><strong>Previsualización</strong><small>Revisión del formato y una muestra</small></div>{preview ? <CheckCircle2 size={17} /> : <ShieldCheck size={17} />}</li>
+          <li className={isQueued ? "process-active" : ""}><span>2</span><div><strong>Revisión y preparación</strong><small>Comprobación de los datos</small></div>{isQueued ? <Activity size={17} /> : <Clock3 size={17} />}</li>
+          <li className={jobStatus?.status === "succeeded" ? "process-done" : ""}><span>3</span><div><strong>Datos disponibles</strong><small>Datos guardados con su versión</small></div>{jobStatus?.status === "succeeded" ? <CheckCircle2 size={17} /> : <Database size={17} />}</li>
         </ol>
       </article>
     </section>
@@ -265,7 +268,7 @@ export function EtlModule() {
         {preview.is_duplicate && <div className="duplicate-alert"><div className="duplicate-icon"><AlertTriangle size={21} /></div><div className="duplicate-copy"><strong>Este dataset ya fue importado correctamente</strong><p>Hay {preview.duplicates.length} versión{preview.duplicates.length === 1 ? "" : "es"} reutilizable{preview.duplicates.length === 1 ? "" : "s"} con el mismo contenido.</p><div className="duplicate-details"><span>Dataset: <code>{preview.duplicates[0].dataset_id.slice(0, 8)}…</code></span><span>{preview.duplicates[0].is_active ? "Versión activa" : "Versión inactiva"}</span><span>{formatDate(preview.duplicates[0].created_at)}</span></div></div><button className="reuse-button" type="button" onClick={useExistingDataset} disabled={!canEdit || isActivatingExisting}>{isActivatingExisting ? "Activando…" : preview.duplicates[0].is_active ? "Ya está activo" : "Activar versión"}</button></div>}
         {feedback && <p className={`feedback ${preview.can_confirm || isQueued ? "success" : "error"}`}>{preview.can_confirm || isQueued ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}{feedback}</p>}
         {preview.issues.length > 0 && <div className="preview-issues">{preview.issues.slice(0, 5).map((issue, index) => <p key={`${issue.message}-${index}`} className={issue.severity}><AlertTriangle size={15} />{issue.message}</p>)}</div>}
-        <div className="preview-workspace"><div className="preview-table-list" role="tablist" aria-label="Tablas detectadas">{preview.tables.map((table, index) => <button role="tab" aria-selected={selectedTable === index} className={selectedTable === index ? "selected" : ""} onClick={() => setSelectedTable(index)} key={table.source_table_name}><span>{table.sheet_name}</span><strong>{table.source_table_name}</strong><small>{table.row_count.toLocaleString("es-PE")} filas</small></button>)}</div>{previewTable && <div className="data-preview"><div className="data-preview-header"><div><p className="eyebrow">Tabla lógica: {previewTable.source_table_name}</p><h3>Se guardará en <code>{previewTable.physical_target_table}</code></h3></div><span>{previewTable.range}</span></div><div className="column-types">{previewTable.columns.map((column) => <span key={column.name}><strong>{column.name}</strong><small>{column.logical_type}</small></span>)}</div><div className="table-scroll"><table><thead><tr>{previewTable.columns.map((column) => <th key={column.name}>{column.name}</th>)}</tr></thead><tbody>{previewTable.sample_rows.map((row, rowIndex) => <tr key={String(row._source_row ?? rowIndex)}>{previewTable.columns.map((column) => <td key={column.name}>{row[column.name] === null ? <em>Error</em> : String(row[column.name] ?? "")}</td>)}</tr>)}</tbody></table></div></div>}</div>
+        <div className="preview-workspace"><div className="preview-table-list" role="group" aria-label="Tablas detectadas">{preview.tables.map((table, index) => <button type="button" aria-pressed={selectedTable === index} className={selectedTable === index ? "selected" : ""} onClick={() => setSelectedTable(index)} key={table.source_table_name}><span>{table.sheet_name}</span><strong>{table.source_table_name}</strong><small>{table.row_count.toLocaleString("es-PE")} filas</small></button>)}</div>{previewTable && <div className="data-preview"><div className="data-preview-header"><div><p className="eyebrow">Tabla lógica: {previewTable.source_table_name}</p><h3>Destino de los datos: <code>{previewTable.physical_target_table}</code></h3></div><span>{previewTable.range}</span></div><div className="column-types">{previewTable.columns.map((column) => <span key={column.name}><strong>{column.name}</strong><small>{column.logical_type}</small></span>)}</div><div className="table-scroll"><table><thead><tr>{previewTable.columns.map((column) => <th scope="col" key={column.name}>{column.name}</th>)}</tr></thead><tbody>{previewTable.sample_rows.map((row, rowIndex) => <tr key={String(row._source_row ?? rowIndex)}>{previewTable.columns.map((column) => <td key={column.name}>{row[column.name] === null ? <em>Error</em> : String(row[column.name] ?? "")}</td>)}</tr>)}</tbody></table></div></div>}</div>
         {preview.is_duplicate && !isQueued && <label className="force-duplicate"><input type="checkbox" checked={forceDuplicate} onChange={(event) => setForceDuplicate(event.target.checked)} /><span><strong>Crear otra versión de todos modos</strong><small>Se guardará una copia completa e inactiva.</small></span></label>}
         <div className="confirm-row"><p>{isQueued ? "La carga ya fue enviada al worker." : preview.is_duplicate && !forceDuplicate ? "Usa la versión existente o autoriza una copia nueva." : "Confirma cuando la previsualización sea correcta."}</p><button className="confirm-button" type="button" disabled={!canEdit || !preview.can_confirm || isConfirming || isQueued || (preview.is_duplicate && !forceDuplicate)} onClick={confirmImport}>{isQueued ? "Carga enviada" : isConfirming ? "Enviando…" : preview.is_duplicate ? "Crear nueva versión" : "Confirmar y cargar"}<ChevronRight size={17} /></button></div>
       </>}

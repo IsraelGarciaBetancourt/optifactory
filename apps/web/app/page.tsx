@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { authenticatedFetch } from "./lib/api";
 import { timeLabels, quantityLabels, type ProjectUnits } from "./lib/project-units";
 import { SettingsModule } from "./components/SettingsModule";
@@ -20,6 +20,7 @@ import { ProductionOptimizationModule } from "./components/ProductionOptimizatio
 import { LoginPage } from "./components/LoginPage";
 import { useAuth } from "./lib/auth-context";
 import { modules } from "./lib/modules";
+import { ModuleNavigationContext } from "./components/ModuleGuide";
 
 export default function Home() {
   const { isLoading, isAuthenticated, user, logout } = useAuth();
@@ -31,9 +32,39 @@ export default function Home() {
       .then((res) => res.ok ? res.json() : Promise.reject()).then((data: ProjectUnits) => { if (active) setUnits(data); }).catch(() => { if (active) setUnits(null); });
     return () => { active = false; };
   }, [isAuthenticated]);
+  const navigationDialog = useRef<HTMLDialogElement>(null);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [isCompact, setIsCompact] = useState(false);
   const [activeModule, setActiveModule] = useState("context");
   const active = modules.find((module) => module.id === activeModule) ?? modules[0];
+
+  useEffect(() => {
+    const query = window.matchMedia("(max-width: 820px)");
+    const update = () => { setIsCompact(query.matches); if (!query.matches) setIsMenuOpen(false); };
+    update(); query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    document.title = `${active.name} · OptiFactory`;
+    const frame = window.requestAnimationFrame(() => {
+      const heading = document.querySelector<HTMLElement>("#module-content h1");
+      heading?.setAttribute("tabindex", "-1");
+      heading?.focus({ preventScroll: true });
+      window.scrollTo({ top: 0, behavior: "instant" });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [activeModule, isAuthenticated]);
+  useEffect(() => {
+    const dialog = navigationDialog.current;
+    if (!dialog || !isCompact) return;
+    if (isMenuOpen && !dialog.open) dialog.showModal();
+    if (!isMenuOpen && dialog.open) dialog.close();
+    if (!isMenuOpen) return;
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = overflow; };
+  }, [isMenuOpen, isCompact]);
 
   const selectModule = (id: string) => {
     setActiveModule(id);
@@ -55,32 +86,33 @@ export default function Home() {
     return <LoginPage />;
   }
 
-  // ── Authenticated – main app ───────────────────────────────────────────────
-  return <main className="app-shell">
-    <button className={`backdrop ${isMenuOpen ? "is-visible" : ""}`} aria-label="Cerrar menú" onClick={() => setIsMenuOpen(false)} />
-
-    <aside className={`sidebar ${isMenuOpen ? "is-open" : ""}`} aria-label="Módulos del sistema">
+  const sidebar = <aside id="module-navigation" className={`sidebar ${isMenuOpen ? "is-open" : ""}`} aria-label="Módulos del sistema" onKeyDown={(event) => { if (event.key === "Escape") setIsMenuOpen(false); }}>
       <div className="brand-row">
         <div className="brand-mark"><Cable size={22} strokeWidth={2.4} /></div>
         <div><strong>OptiFactory</strong><span>Control de producción</span></div>
         <button className="icon-button sidebar-close" onClick={() => setIsMenuOpen(false)} aria-label="Cerrar menú"><X size={20} /></button>
       </div>
-      <nav className="module-nav">
+      <nav className="module-nav" aria-label="Navegación de módulos">
         <p className="nav-label">Módulos del sistema</p>
         {modules.map((module) => {
           const Icon = module.icon;
-          return <button className={`module-link ${activeModule === module.id ? "active" : ""}`} key={module.id} onClick={() => selectModule(module.id)}><span className="module-number">{module.number}</span><Icon size={18} /><span>{module.name}</span></button>;
+          return <div key={module.id}>{({ settings: "Tu espacio", context: "Antes de empezar", etl: "1 · Prepara los datos", optimization: "2 · Calcula y revisa", scenarios: "3 · Explora y comparte" } as Record<string, string>)[module.id] && <p className="nav-group-label">{({ settings: "Tu espacio", context: "Antes de empezar", etl: "1 · Prepara los datos", optimization: "2 · Calcula y revisa", scenarios: "3 · Explora y comparte" } as Record<string, string>)[module.id]}</p>}<button aria-current={activeModule === module.id ? "page" : undefined} className={`module-link ${activeModule === module.id ? "active" : ""}`} key={module.id} onClick={() => selectModule(module.id)}><span className="module-number">{module.number}</span><Icon size={18} /><span>{module.name}</span></button></div>;
         })}
       </nav>
-      <div className="sidebar-footer"><span className="connection-dot" />Servicios locales activos</div>
-    </aside>
+      <div className="sidebar-footer"><span className="connection-dot" />Datos y planes de producción</div>
+    </aside>;
+
+  return <ModuleNavigationContext.Provider value={selectModule}><div className="app-shell">
+    <a className="skip-link" href="#module-content">Ir al contenido</a>
+
+    {isCompact ? <dialog ref={navigationDialog} className="mobile-navigation" aria-label="Módulos del sistema" onClose={() => setIsMenuOpen(false)} onCancel={() => setIsMenuOpen(false)} onClick={(event) => { if (event.target === event.currentTarget) setIsMenuOpen(false); }}>{sidebar}</dialog> : sidebar}
 
     <section className="workspace">
       <header className="topbar">
-        <button className="icon-button menu-trigger" onClick={() => setIsMenuOpen(true)} aria-label="Abrir menú"><Menu size={23} /></button>
+        <button className="icon-button menu-trigger" onClick={() => setIsMenuOpen(true)} aria-label="Abrir menú" aria-expanded={isMenuOpen} aria-controls="module-navigation"><Menu size={23} /></button>
         <div className="breadcrumb"><span>OptiFactory</span><ChevronRight size={15} /><strong>{active.short}</strong></div>
         <div className="topbar-actions">
-          <span className="environment"><span className="connection-dot" />Local</span>
+          <span className="environment">{user?.role === "admin" ? "Administrador" : "Solo consulta"}</span>
           {user && (
             <span style={{ color: "#58677c", fontSize: 12, fontWeight: 600 }}>{user.username}</span>
           )}
@@ -104,10 +136,10 @@ export default function Home() {
         </div>
       </header>
 
-      <div className="dashboard-content">
-        {units && active.id !== "settings" && <p className="project-units-indicator">Unidades actuales del proyecto: USD · tiempo: {timeLabels[units.time_unit] ?? "Sin confirmar"} · cantidad: {quantityLabels[units.quantity_unit] ?? "Sin confirmar"}. Las corridas guardadas conservan sus propios supuestos.</p>}
+      <main id="module-content" className="dashboard-content" tabIndex={-1}>
+        {units && active.id !== "settings" && <p className="project-units-indicator">Unidades del proyecto: USD · tiempo: {timeLabels[units.time_unit] ?? "Sin confirmar"} · cantidad: {quantityLabels[units.quantity_unit] ?? "Sin confirmar"}. Cada plan conserva las unidades con las que se calculó.</p>}
         {active.id === "settings" ? <SettingsModule onSaved={setUnits} /> : active.id === "context" ? <ContextModule onNavigate={selectModule} /> : active.id === "model" ? <ModelModule /> : active.id === "etl" ? <EtlModule /> : active.id === "products" ? <ProductsMachineryModule /> : active.id === "demand" ? <DemandSalesModule /> : active.id === "costs" ? <EconomicAnalysisModule /> : active.id === "optimization" ? <ProductionOptimizationModule /> : active.id === "planning" ? <MachineryPlanningModule /> : active.id === "inventory" ? <InventoryModule /> : active.id === "simulation" ? <FactoryVisualizationModule /> : active.id === "scenarios" ? <ScenarioReportsModule key="scenarios" mode="scenarios" /> : active.id === "reports" ? <ScenarioReportsModule key="reports" mode="reports" /> : <ModulePlaceholder module={active} />}
-      </div>
+      </main>
     </section>
-  </main>;
+  </div></ModuleNavigationContext.Provider>;
 }

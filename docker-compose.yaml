@@ -46,6 +46,8 @@ services:
       CELERY_RESULT_BACKEND: redis://redis:6379/1
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
       IMPORT_STORAGE_DIR: /app/var/imports
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-~openai/gpt-luna-latest}
       APP_ENV: production
       # Auth / JWT
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-change_me_super_secret_key_at_least_32_chars_long}

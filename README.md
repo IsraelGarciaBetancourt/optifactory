@@ -274,3 +274,18 @@ unidad física de tiempos y capacidades continúa marcada como no confirmada.
 
 - [Índice de documentación](docs/README.md)
 - [Contexto funcional y arquitectura](AGENT_CONTEXT_FABRICA_CABLES_IO.md)
+
+## Asistente de escenarios
+
+Para hacer preguntas sobre una ejecución guardada, configura `OPENROUTER_API_KEY`
+en el archivo local `.env` y reinicia la API. `OPENROUTER_MODEL` permite elegir
+el modelo; el valor predeterminado es `~openai/gpt-luna-latest`. La clave se
+usa únicamente en el backend y no debe compartirse ni subirse al repositorio.
+Las consultas nuevas envían la pregunta, las preguntas recientes y el catálogo
+con las definiciones de campos a OpenRouter. Los registros se consultan en
+PostgreSQL y se presentan con su fuente. Las interpretaciones validadas se guardan
+por dataset y ejecución, mientras las cifras se vuelven a consultar cada vez.
+Solo los administradores pueden iniciar consultas. Para calcular condiciones
+nuevas se debe ejecutar una simulación. Aplica la migración
+`0006_assistant_query_plans` antes de iniciar la API; el contenedor lo hace al arrancar.
+Consulta [las fuentes y límites del asistente](docs/modulos/ASISTENTE_FUENTES_Y_LIMITES.md).

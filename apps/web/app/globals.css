@@ -235,3 +235,284 @@ button, a { font:inherit; } button { cursor:pointer; }
 .factory-sim-advanced { border-top:1px solid #e6ecef; margin-top:16px; padding-top:13px; }
 .factory-sim-advanced summary { color:#376d78; cursor:pointer; font-size:12px; font-weight:700; }
 .factory-sim-advanced[open] summary { margin-bottom:8px; }
+
+/* Guía de lectura del análisis económico */
+.economic-guide { background: #f0f7ff; border: 1px solid #c9dff7; border-radius: 16px; padding: 20px 24px; color: #24415f; display: grid; gap: 12px; }
+.economic-guide strong { color: #173957; font-size: 1rem; }
+.economic-guide p { margin: 5px 0 0; line-height: 1.55; font-size: .9rem; }
+.economic-formula { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.economic-formula span { background: white; border: 1px solid #d4e5f5; border-radius: 9px; padding: 8px 12px; font-size: .85rem; font-weight: 600; }
+.economic-formula b { color: #3478dd; }
+@media (max-width: 600px) { .economic-guide { padding: 16px; } .economic-formula { gap: 6px; } .economic-formula span { padding: 6px 8px; } }
+
+.cost-explainer-section { margin-top: 24px; padding: 20px; border: 1px solid #e0e8f2; border-radius: 12px; background: #fbfcfe; }
+.cost-explainer-section h3 { margin: 0 0 8px; color: #263e5d; font-size: 1rem; }
+.cost-explainer-section > p { margin: 0 0 16px; color: #526780; line-height: 1.6; font-size: .9rem; }
+.cost-explainer-section .cost-example { background: #edf5ff; border-radius: 8px; padding: 12px 14px; color: #294c70; }
+.cost-explainer-section .product-cost-grid { margin-top: 16px; }
+
+/* Módulo 04: lectura de costos */
+.economic-panel.cost-explainer { padding: 32px; }
+.cost-explainer .commercial-heading h2 { color: #183453; font-size: 25px; line-height: 1.2; margin: 8px 0; }
+.cost-explainer .commercial-heading > div > p:last-child { color: #526780; font-size: 15px; line-height: 1.6; max-width: 760px; }
+.cost-explainer .cost-explainer-section { margin-top: 28px; padding: 24px; border: 1px solid #dce6f0; border-radius: 14px; background: #f9fbfd; }
+.cost-explainer .cost-explainer-section h3 { color: #193957; font-size: 20px; font-weight: 700; margin: 0 0 8px; }
+.cost-explainer .cost-explainer-section > p { color: #455d75; font-size: 15px; line-height: 1.6; max-width: 880px; margin: 0 0 18px; }
+.cost-product-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+.cost-product-cards article { background: #fff; border: 1px solid #dbe5ed; border-radius: 12px; padding: 18px; min-width: 0; }
+.cost-product-top { display: flex; justify-content: space-between; gap: 8px; color: #526780; font-size: 13px; }
+.cost-product-top span:first-child { color: #087c69; font-weight: 700; }
+.cost-product-cards article > strong { color: #183d5c; display: block; font-size: 25px; margin: 12px 0 16px; font-variant-numeric: tabular-nums; }
+.cost-product-cards dl { border-top: 1px solid #e9eef3; margin: 0; padding-top: 12px; display: grid; gap: 9px; }
+.cost-product-cards dl div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px; font-size: 13px; }
+.cost-product-cards dt { color: #526780; }.cost-product-cards dd { margin: 0; color: #243e59; font-weight: 700; }
+.cost-explainer .cost-example { max-width: none !important; background: #eaf3ff; border-left: 4px solid #4e8cdd; border-radius: 8px; padding: 14px 16px; color: #244b70 !important; }
+.cost-explainer .machine-cost-table { max-height: 400px; background: white; }
+.cost-explainer .machine-cost-table table { font-size: 14px; }
+.cost-explainer .machine-cost-table th { font-size: 13px; color: #425b74; }
+.cost-explainer .machine-cost-table td, .cost-explainer .machine-cost-table th { padding: 13px 16px; }
+.cost-explainer .cost-boundary { padding: 16px; margin-top: 24px; }.cost-explainer .cost-boundary p { font-size: 14px; line-height: 1.55; }
+@media (max-width: 650px) { .economic-panel.cost-explainer { padding: 18px; } .cost-explainer .cost-explainer-section { padding: 16px; } .cost-product-cards { grid-template-columns: 1fr; } }
+
+/* Optimización: controles y resultados legibles */
+.optimization-module-view .optimization-config { padding: 28px; gap: 28px; }
+.optimization-module-view .optimization-config h2 { font-size: 24px; }
+.optimization-module-view .optimization-config-copy > p:last-of-type { font-size: 15px; line-height: 1.55; }
+.optimization-module-view .optimization-rules span { font-size: 13px; padding: 8px 10px; }
+.optimization-module-view .optimization-controls { padding: 18px; gap: 14px; }
+.optimization-module-view .optimization-controls label { font-size: 13px; }
+.optimization-module-view .optimization-controls select { font-size: 14px; min-height: 44px; }
+.optimization-module-view .optimization-run-button { font-size: 14px; min-height: 44px; padding: 12px 16px; }
+.optimization-control-help { grid-column: 1 / -1; color: #d3e2f1; font-size: 13px; line-height: 1.5; margin: 0; }
+.optimization-step-heading { margin: 28px 0 12px; }.optimization-step-heading span { color: #3470b7; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }.optimization-step-heading h2 { font-size: 22px; color: #263f59; margin: 6px 0; }.optimization-step-heading p, .optimization-run-context { color: #526780; font-size: 14px; line-height: 1.5; margin: 6px 0; }
+.optimization-module-view .optimization-panel { padding: 24px; }.optimization-module-view .optimization-panel-heading h2 { font-size: 19px; }.optimization-module-view .optimization-panel > p, .optimization-chart-help { font-size: 14px; line-height: 1.55; color: #526780; }
+.optimization-module-view .optimization-table table { font-size: 14px; }.optimization-module-view .optimization-table th { font-size: 13px; }.optimization-module-view .optimization-table td, .optimization-module-view .optimization-table th { padding: 12px 14px; }
+.optimization-module-view .cost-row { font-size: 14px; }.optimization-module-view .cost-total span { font-size: 14px; }.optimization-module-view .cost-total strong { font-size: 19px; }
+.optimization-module-view .run-list strong, .optimization-module-view .run-list b { font-size: 14px; }.optimization-module-view .run-list small { font-size: 12px; }.optimization-module-view .run-list > button { padding: 13px; }
+.optimization-technical summary { color: #285e9d; cursor: pointer; font-size: 15px; font-weight: 700; }.optimization-technical[open] > summary { margin-bottom: 16px; }.optimization-technical .optimization-panel { box-shadow: none; }
+@media (max-width: 620px) { .optimization-module-view .optimization-config, .optimization-module-view .optimization-panel { padding: 18px; } }
+
+/* Planificación de maquinaria: mejor lectura manteniendo la distribución */
+.machinery-planning-view .planning-run-selector { padding: 20px 24px; }
+.machinery-planning-view .planning-run-selector > div > strong { font-size: 17px; }
+.machinery-planning-view .planning-run-selector > div > small, .machinery-planning-view .planning-run-selector label { font-size: 13px; line-height: 1.5; }
+.machinery-planning-view .planning-run-selector select, .machinery-planning-view .planning-heading select { font-size: 14px; min-height: 42px; }
+.machinery-planning-view .planning-heading h2 { font-size: 19px; }
+.machinery-planning-view .planning-heading label, .machinery-planning-view .planning-heading > span { font-size: 12px; }
+.planning-chart-help { color: #526780; font-size: 14px; line-height: 1.5; margin: 12px 0 0; }
+.machinery-planning-view .bottleneck-list button { grid-template-columns: 76px 1fr auto; padding: 11px; }
+.machinery-planning-view .bottleneck-list strong, .machinery-planning-view .bottleneck-list b { font-size: 14px; }
+.machinery-planning-view .bottleneck-list small, .machinery-planning-view .planning-status { font-size: 12px; }
+.machinery-planning-view .resource-table table { font-size: 14px; }
+.machinery-planning-view .resource-table th { font-size: 13px; }
+.machinery-planning-view .resource-table td, .machinery-planning-view .resource-table th { padding: 12px; }
+.machinery-planning-view .machine-link { font-size: 14px; padding: 7px 10px; }
+.machinery-planning-view .machine-planning-summary small, .machinery-planning-view .product-loads-heading small { font-size: 12px; }
+.machinery-planning-view .machine-planning-summary strong { font-size: 18px; }
+.machinery-planning-view .product-loads-heading strong { font-size: 14px; }
+.machinery-planning-view .machine-chart { margin-top: 12px; }
+
+/* Inventarios: lectura de los resultados */
+.inventory-module-view .planning-run-selector { padding: 20px 24px; }
+.inventory-module-view .planning-run-selector > div > strong { font-size: 17px; }
+.inventory-module-view .planning-run-selector > div > small, .inventory-module-view .planning-run-selector label { font-size: 13px; line-height: 1.5; }
+.inventory-module-view .planning-run-selector select, .inventory-module-view .planning-heading select { font-size: 14px; min-height: 42px; }
+.inventory-module-view .planning-heading h2 { font-size: 19px; }
+.inventory-module-view .planning-heading label, .inventory-module-view .planning-heading > span { font-size: 12px; }
+.inventory-reading-help { color: #526780; font-size: 14px; line-height: 1.5; margin: 12px 0 0; }
+.inventory-module-view .inventory-balance-list > div { font-size: 14px; padding: 12px 2px; gap: 12px; }
+.inventory-module-view .inventory-balance-list strong { font-size: 15px; }
+.inventory-module-view .inventory-balance-list .inventory-balance-total { padding: 14px; }
+.inventory-module-view .inventory-balance-note { color: #526780; font-size: 13px; }
+.inventory-module-view .inventory-product-grid { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+.inventory-module-view .inventory-product-grid button { padding: 15px; }
+.inventory-module-view .inventory-product-grid small, .inventory-module-view .inventory-product-grid p { color: #526780; font-size: 13px; white-space: normal; overflow: visible; line-height: 1.5; }
+.inventory-module-view .inventory-product-grid strong { font-size: 19px; }
+.inventory-module-view .inventory-product-grid button.selected { outline: 2px solid #168268; outline-offset: 1px; }
+.inventory-module-view .inventory-status { font-size: 12px; }
+.inventory-module-view .machine-planning-summary small { color: #526780; font-size: 12px; }
+.inventory-module-view .machine-planning-summary strong { font-size: 18px; }
+.inventory-module-view .resource-table table { font-size: 14px; }
+.inventory-module-view .resource-table th { font-size: 13px; }
+.inventory-module-view .resource-table td, .inventory-module-view .resource-table th { padding: 12px; }
+@media (max-width: 480px) { .inventory-module-view .inventory-product-grid { grid-template-columns: 1fr; } }
+
+.scenario-assistant { margin-top: 16px; padding: 26px; border: 1px solid #c9e2df; border-radius: 14px; background: #f3faf9; color: #284456; }
+.scenario-assistant h2 { font-size: 23px; color: #173e4a; margin: 7px 0; }.scenario-assistant > p:not(.eyebrow) { font-size: 14px; line-height: 1.55; max-width: 850px; margin: 8px 0; }
+.scenario-assistant .scenario-assistant-note { color: #526c75; font-size: 13px !important; }
+.scenario-suggestions { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }.scenario-suggestions button { background: #fff; border: 1px solid #bedbd6; border-radius: 20px; color: #236d64; font-size: 13px; padding: 8px 12px; text-align: left; }
+.scenario-assistant form { display: grid; gap: 8px; }.scenario-assistant label { font-size: 14px; font-weight: 700; }.scenario-assistant textarea { width: 100%; border: 1px solid #b7d0d0; background: white; border-radius: 9px; color: #183d4b; padding: 12px; font: inherit; font-size: 15px; resize: vertical; }.scenario-assistant form button { justify-self: start; border: 0; border-radius: 8px; background: #087e70; color: white; font-weight: 700; padding: 12px 18px; }.scenario-assistant button:disabled { opacity: .55; cursor: not-allowed; }
+.scenario-answer { margin-top: 18px; padding: 16px; background: white; border: 1px solid #d3e8e3; border-radius: 10px; font-size: 15px; line-height: 1.6; }.scenario-answer p { white-space: pre-wrap; margin: 8px 0 0; }.scenario-assistant .scenario-assistant-error { color: #a4332d !important; }
+
+/* Módulo 08: asistente y exploración de escenarios */
+.assistant-module .assistant-source { display: grid; grid-template-columns: minmax(0,1fr) minmax(280px, .8fr); gap: 12px 32px; padding: 26px; }
+.assistant-module .assistant-source h2 { font-size: 21px; color: #1d3a59; margin: 6px 0; }.assistant-module .assistant-source-intro > p:last-child { color: #526780; font-size: 14px; line-height: 1.5; margin: 0; }
+.assistant-source > label { color: #334f69; font-size: 13px; font-weight: 700; align-self: center; }.assistant-source select { display: block; width: 100%; min-height: 46px; margin-top: 8px; padding: 10px; border: 1px solid #cbd9e6; border-radius: 9px; background: white; color: #243e59; font-size: 14px; }
+.assistant-source-summary { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 12px 24px; border-top: 1px solid #e6edf3; margin-top: 4px; padding-top: 16px; }.assistant-source-summary span { color: #5b6f83; font-size: 13px; }.assistant-source-summary strong { color: #21435f; margin-left: 4px; }.assistant-empty { grid-column: 1 / -1; font-size: 14px; color: #526780; }
+.assistant-module .scenario-assistant { padding: 30px; background: #fff; border: 1px solid #dce7ee; box-shadow: 0 5px 22px #1d405008; }.assistant-module .scenario-assistant h2 { font-size: 24px; }.scenario-suggestions-heading { color: #37556a; font-size: 13px; font-weight: 700; margin-top: 20px; }.assistant-module .scenario-suggestions { margin: 8px 0 20px; }.assistant-module .scenario-suggestions button:hover { background: #eaf7f4; }.scenario-assistant textarea:focus-visible, .assistant-source select:focus-visible, .scenario-suggestions button:focus-visible { outline: 3px solid #68bdb2; outline-offset: 2px; }
+.assistant-experiment { margin-top: 16px; padding: 22px 26px; border: 1px solid #dce6ef; border-radius: 12px; background: #fff; }.assistant-experiment summary { cursor: pointer; color: #234462; font-size: 16px; }.assistant-experiment summary span { display: inline-flex; flex-direction: column; vertical-align: middle; gap: 4px; }.assistant-experiment summary small { color: #60758a; font-size: 13px; font-weight: 400; }.assistant-experiment > p { color: #526780; font-size: 14px; line-height: 1.6; }.assistant-experiment .scenario-inputs label { font-size: 13px; }.assistant-experiment .scenario-inputs input { font-size: 14px; min-height: 42px; }.assistant-experiment .optimization-run-button { font-size: 14px; width: auto; padding: 12px 18px; margin-top: 16px; }
+@media (max-width: 700px) { .assistant-module .assistant-source { grid-template-columns: 1fr; padding: 18px; }.assistant-module .scenario-assistant { padding: 20px; }.assistant-experiment { padding: 18px; } }
+
+/* Simulador 3D: recorrido y controles */
+.factory-module .factory-context, .factory-module .factory-sim-setup, .factory-module .factory-sim-dashboard, .factory-module .factory-stage-panel, .factory-module .factory-detail, .factory-module .factory-machine-list { padding: 24px; }
+.factory-module .factory-context-heading h2, .factory-module .factory-sim-dashboard h2, .factory-module .factory-stage-header h2, .factory-module .factory-machine-list h2 { color: #203e5a; font-size: 20px; margin: 6px 0; }
+.factory-module .factory-context-heading p, .factory-module .factory-sim-dashboard-head p, .factory-module .factory-stage-header p, .factory-module .factory-machine-list p { color: #526780; font-size: 14px; line-height: 1.5; }
+.factory-module .factory-context-heading > span { font-size: 12px; }
+.factory-module .factory-controls label, .factory-module .factory-speed, .factory-module .factory-sim-include { color: #415b73; font-size: 13px; }
+.factory-module .factory-controls select, .factory-module .factory-controls input, .factory-module .factory-speed select { font-size: 14px; min-height: 42px; }
+.factory-module .factory-sim-start span, .factory-module .factory-sim-explainer, .factory-module .factory-hint { color: #526780; font-size: 13px; line-height: 1.55; }
+.factory-module .factory-sim-advanced summary { font-size: 14px; }.factory-module .optimization-run-button, .factory-module .factory-stage-actions button { font-size: 14px; min-height: 42px; padding: 10px 14px; }
+.factory-module .factory-sim-metrics small, .factory-module .factory-sim-metrics span { color: #526780; font-size: 12px; }.factory-module .factory-sim-metrics strong { font-size: 23px; }
+.factory-module .factory-detail-values dt, .factory-module .factory-detail-products, .factory-module .factory-legend span { font-size: 13px; }.factory-module .factory-detail-values dd { font-size: 15px; }.factory-module .factory-utilization strong { font-size: 20px; }.factory-module .factory-utilization span, .factory-module .factory-utilization small { font-size: 13px; }
+.factory-module .factory-machine-buttons strong { font-size: 14px; }.factory-module .factory-machine-buttons span { font-size: 12px; }.factory-next-step { margin-top: 14px; padding: 20px 24px; background: #f0f7ff; border: 1px solid #cbdff3; border-radius: 12px; color: #274b6c; }.factory-next-step strong { font-size: 16px; }.factory-next-step p { margin: 6px 0 0; font-size: 14px; }
+@media (max-width: 700px) { .factory-module .factory-context, .factory-module .factory-sim-setup, .factory-module .factory-sim-dashboard, .factory-module .factory-stage-panel, .factory-module .factory-detail, .factory-module .factory-machine-list { padding: 17px; } }
+.factory-module .factory-lot-summary { background: #edf7f5; border-radius: 8px; color: #285d58; font-size: 14px; line-height: 1.5; margin: 16px 0 0; padding: 12px 14px; }
+.factory-material-warning { background: #fff7e8; border: 1px solid #e9c98d; color: #734b13; border-radius: 10px; margin-top: 16px; padding: 14px 16px; font-size: 14px; line-height: 1.5; }.factory-material-warning p { margin: 5px 0 0; }.factory-materials { margin-top: 18px; padding: 16px; background: #f5f9fc; border: 1px solid #dce7ef; border-radius: 10px; }.factory-materials h3 { color: #294962; font-size: 16px; margin: 0 0 6px; }.factory-materials p, .factory-materials small { color: #526780; font-size: 13px; line-height: 1.5; }.factory-materials label { display: grid; gap: 6px; color: #334f69; font-size: 13px; font-weight: 700; max-width: 360px; margin-top: 12px; }.factory-materials input { background: white; border: 1px solid #ccdbe7; border-radius: 8px; padding: 10px; font-size: 14px; }.factory-materials small { font-weight: 400; }
+.factory-materials .factory-material-toggle { display: flex; align-items: center; max-width: none; gap: 10px; margin: 14px 0; }.factory-materials .factory-material-toggle input { width: 18px; height: 18px; accent-color: #168268; flex: none; }
+.factory-mode { border: 0; padding: 0; margin: 20px 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }.factory-mode legend { font-size: 15px; font-weight: 700; color: #263f59; margin-bottom: 10px; }.factory-mode label { display: flex; align-items: flex-start; gap: 10px; padding: 14px; border: 1px solid #cfdfea; border-radius: 10px; background: #f8fbfd; cursor: pointer; }.factory-mode label:has(input:checked) { border-color: #2b9f90; background: #eef9f6; }.factory-mode input { accent-color: #168268; margin-top: 3px; }.factory-mode strong, .factory-mode small { display: block; }.factory-mode strong { color: #274b61; font-size: 14px; }.factory-mode small { color: #526780; font-size: 13px; line-height: 1.5; margin-top: 4px; } @media (max-width: 700px) { .factory-mode { grid-template-columns: 1fr; } }
+.factory-validation { margin-top: 16px; padding: 14px 16px; border: 1px solid #bde0d2; border-radius: 10px; background: #edf8f3; color: #275d4c; font-size: 14px; line-height: 1.5; }.factory-validation p { margin: 5px 0 0; }
+.assistant-conversation { display: grid; gap: 12px; margin: 18px 0; max-height: 560px; overflow-y: auto; }
+.assistant-message { padding: 14px 16px; border: 1px solid #d3e8e3; border-radius: 10px; background: #f6fbfa; line-height: 1.55; }
+.assistant-message.user { background: #edf4fa; border-color: #d9e5ef; }
+.assistant-message p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 0; }
+.assistant-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.scenario-assistant form button.assistant-clear { background: #e9f1f1; color: #234d50; }
+.assistant-evidence { margin-top: 12px; padding: 12px; border: 1px solid #d7e6e4; border-radius: 8px; background: #fff; font-size: 13px; }
+.assistant-evidence-scroll { overflow-x: auto; margin-top: 8px; }
+.assistant-evidence table { border-collapse: collapse; width: 100%; text-align: left; }
+.assistant-evidence th, .assistant-evidence td { padding: 7px 10px; border-bottom: 1px solid #e4eeee; white-space: nowrap; }
+.assistant-evidence th { color: #37556a; }
+.assistant-module .assistant-conversation { max-height: none; overflow: visible; }
+.assistant-module .assistant-message { padding: 18px; }
+.assistant-module .assistant-message.user { max-width: 85%; justify-self: end; }
+.assistant-module .assistant-evidence { margin-top: 14px; padding: 18px; border-color: #dce9e7; }
+.assistant-evidence-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.assistant-evidence-heading h3 { color: #173e4a; font-size: 16px; line-height: 1.3; margin: 4px 0 0; }
+.assistant-evidence-kicker { color: #627c83; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+.assistant-evidence-badge { color: #267365; background: #e9f7f1; border-radius: 100px; padding: 5px 9px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.assistant-message .assistant-evidence-summary { margin: 14px 0 6px; color: #234c53; font-size: 14px; line-height: 1.55; }
+.assistant-message .assistant-evidence-caption { color: #60767b; font-size: 12px; margin-top: 10px; }
+.assistant-evidence-scroll { border: 1px solid #e5eeee; border-radius: 8px; }
+.assistant-evidence table { font-variant-numeric: tabular-nums; font-size: 13px; }
+.assistant-evidence th { background: #f4f8f8; font-weight: 700; }
+.assistant-evidence th, .assistant-evidence td { padding: 10px 12px; }
+.assistant-evidence tbody tr:last-child td { border-bottom: 0; }
+.assistant-evidence-toggle { margin-top: 10px; border: 0; background: transparent; padding: 4px 0; color: #087e70; font-size: 13px; font-weight: 700; cursor: pointer; }
+.assistant-evidence-details { margin-top: 12px; color: #647b80; font-size: 12px; }
+.assistant-evidence-details summary { cursor: pointer; }
+.assistant-evidence-details p { margin-top: 5px; }
+@media (max-width: 700px) { .assistant-evidence-heading { align-items: flex-start; } .assistant-evidence-badge { white-space: normal; text-align: center; } .assistant-module .assistant-message.user { max-width: 100%; } }
+
+/* Shared reading and interaction standards for every module. */
+:root { --muted: #52647a; --line: #dce4ed; --canvas: #f3f6fa; }
+html { scroll-padding-top: 88px; }
+body { line-height: 1.5; }
+.workspace, .dashboard-content, .module-view { min-width: 0; }
+.topbar { background: #fff; }
+.dashboard-content { padding-top: 28px; }
+.module-nav .nav-label { margin-bottom: 6px; }
+.nav-group-label { color: #a5b6cc; font-size: 11px; font-weight: 700; margin: 18px 10px 7px; }
+.module-link { min-height: 46px; font-size: 13px; }
+.module-link.active { box-shadow: inset 3px 0 #55dcc6; }
+.module-number { color: #a5b6cc; }
+.module-view .module-hero { background: #fff; border-radius: 16px; padding: 26px; }
+.module-title-row h1 { font-size: clamp(23px, 2.4vw, 30px); line-height: 1.25; letter-spacing: -.6px; }
+.module-hero .module-hero-copy > p:last-child { font-size: 15px; color: #52647a; max-width: 75ch; }
+.module-view .eyebrow { font-size: 11px; color: #52647a; letter-spacing: .08em; }
+.module-view h2 { line-height: 1.35; }
+.module-view p, .module-view li { line-height: 1.65; }
+.module-view :is(.optimization-panel, .planning-panel, .economic-panel, .commercial-panel, .resource-detail-panel, .capacity-panel, .etl-admin-card, .focus-card, .process-card) { border-color: #dce4ed; border-radius: 14px; box-shadow: 0 3px 12px #19355704; min-width: 0; }
+.module-view :is(.optimization-panel, .planning-panel, .economic-panel, .commercial-panel) > p { font-size: 14px; color: #465c73; max-width: 90ch; }
+.module-view :is(.section-heading, .planning-heading, .commercial-heading, .optimization-panel-heading, .resource-detail-heading) h2 { font-size: 19px; }
+.module-view :is(.resource-metric-grid, .etl-metric-grid) { gap: 16px; }
+.module-view :is(.resource-metric-grid, .etl-metric-grid) article { padding: 20px; border-radius: 14px; min-width: 0; border-color: #dce4ed; }
+.module-view .resource-metric-grid article > div { min-width: 0; }
+.module-view .resource-metric-grid small, .module-view .etl-metric-grid article > span { font-size: 13px; color: #455d73; line-height: 1.5; }
+.module-view .resource-metric-grid strong { font-size: clamp(22px, 2.3vw, 29px); line-height: 1.25; margin-block: 8px; overflow-wrap: anywhere; }
+.module-view .resource-metric-grid p, .module-view .etl-metric-grid small { font-size: 12px; color: #52647a; line-height: 1.5; }
+.module-view .etl-metric-grid strong { font-size: 19px; white-space: normal; overflow-wrap: anywhere; }
+.module-view .data-caveat { background: #fffaf0; border-color: #eadab4; padding: 16px 18px; }
+.module-view .data-caveat strong { font-size: 14px; color: #674c16; }
+.module-view .data-caveat p { font-size: 13px; color: #6d571f; }
+.module-view .active-source-strip { padding: 15px 18px; gap: 12px; }
+.module-view .active-source-strip :is(small, span) { font-size: 12px; }
+.module-view .active-source-strip strong { font-size: 14px; overflow-wrap: anywhere; }
+.module-view :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), select, textarea) { font: inherit; font-size: 16px; min-height: 46px; padding: 10px 12px; border: 1px solid #7c8da0; border-radius: 9px; max-width: 100%; color: #233f56; background-color: #fff; }
+.module-view label { font-size: 13px; font-weight: 600; line-height: 1.5; color: #364e65; }
+.module-view input[type="checkbox"], .module-view input[type="radio"] { accent-color: #087e70; }
+.module-view :is(.primary-action, .secondary-action, .optimization-run-button, .resource-tabs button, .scenario-suggestions button) { min-height: 44px; font-size: 14px; line-height: 1.4; }
+.module-view button:disabled { cursor: not-allowed; }
+:where(button, a, input, select, textarea, summary):focus-visible { outline: 3px solid #2563b5; outline-offset: 3px; }
+.module-view :is(input, textarea):user-invalid { border-color: #b73535; }
+.module-view .resource-tabs { padding: 6px; background: #eaf0f6; border-radius: 12px; gap: 5px; }
+.module-view .resource-tabs button { border-radius: 8px; white-space: normal; }
+.module-view .resource-tabs button.active { background: #fff; color: #0d635e; box-shadow: 0 2px 7px #132d4712; }
+.module-view :is(.resource-table, .table-scroll, .assistant-evidence-scroll) { overflow-x: auto; max-width: 100%; border: 1px solid #dce4ed; border-radius: 10px; scrollbar-width: thin; }
+.module-view table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+.module-view table :is(th, td) { font-size: 13px; line-height: 1.5; padding: 12px 14px; border-bottom: 1px solid #e4eaf1; }
+.module-view table th { background: #f1f5f9; color: #354e65; font-weight: 700; text-align: left; }
+.module-view table td { color: #334c62; }
+.module-view table tbody tr:hover { background: #f4f9fb; }
+.module-view table tbody tr:last-child td { border-bottom: 0; }
+.module-view :is(.dataset-version strong, .import-history-row strong, .process-list strong) { font-size: 13px; }
+.module-view :is(.dataset-version small, .import-history-row small, .process-list small, .etl-step small, .preview-table-list small) { font-size: 12px; }
+.module-view :is(.dataset-version button, .import-status-badge, .ready-badge, .module-status) { font-size: 12px; }
+.module-view .dataset-version button { min-height: 42px; }
+.module-view :is(.resource-state, .admin-empty) { font-size: 14px; padding: 20px; }
+.module-view :is(.resource-state, .admin-empty) :is(p, small) { font-size: 13px; }
+.module-guide { background: #f0f8f7; border: 1px solid #cee4df; border-radius: 14px; padding: 22px 24px; margin: 16px 0 24px; }
+.module-guide-heading { display: flex; gap: 10px; align-items: center; color: #16685f; }
+.module-guide-heading h2 { margin: 0; font-size: 17px; color: #204d4a; }
+.module-guide-heading svg { flex-shrink: 0; }
+.module-guide-steps { list-style: none; padding: 0; margin: 18px 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+.module-guide-steps li { display: flex; gap: 10px; align-items: flex-start; }
+.module-guide-steps li > span { display: grid; place-items: center; flex: 0 0 26px; height: 26px; border: 1px solid #bdd8d1; border-radius: 50%; color: #24675c; font-size: 12px; font-weight: 700; background: white; }
+.module-guide-steps p { margin: 0; font-size: 13px; color: #355e5c; }
+.module-guide-reading { border-top: 1px solid #cee4df; padding-top: 14px; }
+.module-guide-reading strong { font-size: 13px; color: #204d4a; }
+.module-guide-reading p { margin: 4px 0 0; font-size: 13px; color: #395d5b; max-width: 100ch; }
+.module-guide-bottom { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+.module-guide-bottom > details { flex: 1 1 230px; }
+.module-guide-bottom summary { cursor: pointer; color: #265e57; font-size: 13px; min-height: 40px; padding-block: 9px; }
+.module-guide-bottom summary svg { display: inline; vertical-align: middle; margin-inline: 4px; }
+.module-guide-bottom dl { margin: 8px 0; }
+.module-guide-bottom dl > div { margin-bottom: 12px; font-size: 13px; max-width: 70ch; }
+.module-guide-bottom dt { font-weight: 700; color: #204d4a; }
+.module-guide-bottom dd { margin: 2px 0 0; color: #395d5b; }
+.module-guide-bottom button { display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 9px 13px; border: 1px solid #a5cbbf; border-radius: 8px; background: white; color: #176359; font-weight: 700; font-size: 13px; }
+.module-guide-bottom button:hover { background: #e6f3ee; }
+.skip-link { position: fixed; top: 8px; left: 8px; z-index: 100; padding: 12px 18px; background: #fff; border: 2px solid #246bfe; border-radius: 8px; transform: translateY(-150%); color: #123c72; }
+.skip-link:focus { transform: translateY(0); }
+.module-recovery { display: flex; gap: 12px; flex-wrap: wrap; padding: 14px 0; }
+.module-recovery button { border: 1px solid #b9cbdc; border-radius: 8px; padding: 10px 15px; background: #fff; color: #254b6a; min-height: 44px; }
+@media (max-width: 1100px) { .module-view .resource-metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 820px) { .topbar-actions .icon-button { display: flex; } .module-guide { padding: 18px; } .module-guide-steps { grid-template-columns: 1fr; gap: 12px; } .module-view .module-hero { padding: 20px; } }
+@media (max-width: 520px) { .module-view .resource-metric-grid, .module-view .etl-metric-grid { grid-template-columns: 1fr; } .module-view .resource-metric-grid strong { font-size: 26px; } .module-guide-bottom button { width: 100%; justify-content: center; } .dashboard-content { padding-inline: 14px; } .environment { display: none; } .topbar-actions { gap: 6px; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; } }
+.module-view :is(.commercial-summary, .economic-summary, .machine-summary, .machine-planning-summary, .capacity-summary, .resource-detail-panel) :is(small, dt, p) { font-size: 13px; line-height: 1.6; }
+.module-view :is(.commercial-heading, .capacity-heading, .resource-detail-heading) p { font-size: 14px; line-height: 1.6; }
+.module-view :is(.planning-chart-help, .inventory-reading-help, .optimization-chart-help, .factory-hint) { font-size: 13px; color: #52647a; }
+.module-view :is(.technical-details, .data-caveat) { overflow-wrap: anywhere; }
+.technical-details > summary { cursor: pointer; font-size: 15px; font-weight: 700; color: #2c536b; padding-block: 5px; }
+.technical-details > h2 { margin-top: 20px; }
+@media (pointer: coarse) { .module-view button, .module-link, .icon-button { min-height: 48px; } }
+.mobile-navigation { width: min(320px, 88vw); height: 100dvh; max-width: 100vw; max-height: 100dvh; margin: 0; padding: 0; border: 0; background: #101b2b; }
+.mobile-navigation::backdrop { background: #0a122a85; }
+.mobile-navigation .sidebar { position: static; width: 100%; height: 100%; transform: none; box-shadow: none; }
+.module-view .resource-search { max-width: 520px; flex-wrap: wrap; height: auto; }
+.resource-search > span { font-size: 13px; white-space: nowrap; }
+.module-view .optimization-config { grid-template-columns: 1fr; gap: 20px; }
+.module-view .optimization-config .optimization-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 18px; }
+.module-view .optimization-config :is(label, .eyebrow), .module-view .planning-run-selector :is(label, .eyebrow, small) { color: #d3e4f6; }
+.module-view .optimization-config-copy > p:last-of-type { font-size: 14px; max-width: 75ch; }
+.module-view .optimization-rules span { font-size: 12px; padding: 7px 10px; }
+.module-view .optimization-config .optimization-controls label { min-width: 0; }
+.module-view :is(.optimization-controls, .planning-run-selector) select { margin-top: 7px; }
+.module-nav > .nav-label { display: none; }
+.module-view .active-source-strip { background: #eef4fa; border: 1px solid #d4e1ef; color: #34556e; }
+.module-view .active-source-strip :is(small, span, strong) { color: #34556e; }
+.module-view .active-source-strip button { color: #34556e; background: #fff; }
+@media (max-width: 620px) { .module-view .optimization-config .optimization-controls { grid-template-columns: 1fr; padding: 14px; } }
+.visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; border: 0; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
+.assistant-data-help { margin-block: 12px; font-size: 13px; color: #4f6875; }
+.assistant-data-help summary { padding-block: 7px; cursor: pointer; }

@@ -1,4 +1,8 @@
-from fastapi import Depends, FastAPI
+import logging
+
+from fastapi import Depends, FastAPI, Request
+from fastapi.responses import JSONResponse
+from sqlalchemy.exc import SQLAlchemyError
 from fastapi.middleware.cors import CORSMiddleware
 
 from .api.v1 import (
@@ -43,3 +47,15 @@ def health() -> dict[str, str]:
 @app.get("/api/v1", tags=["system"])
 def api_root() -> dict[str, str]:
     return {"service": "optifactory", "message": "API inicial disponible"}
+
+
+@app.exception_handler(SQLAlchemyError)
+async def database_error_response(request: Request, error: SQLAlchemyError) -> JSONResponse:
+    # A handled error passes through CORS and the browser can show the actionable message.
+    # Avoid logging SQL parameters, credentials or user data.
+    logging.getLogger(__name__).error("Database request failed: %s", type(error).__name__)
+    original = getattr(error, "orig", None)
+    missing_table = getattr(original, "sqlstate", None) == "42P01"
+    detail = ("Falta aplicar una migración de la base de datos. Ejecuta bash scripts/migrate.sh y vuelve a intentarlo."
+              if missing_table else "No se pudo consultar la base de datos. Comprueba que PostgreSQL esté disponible y revisa el registro de la API.")
+    return JSONResponse(status_code=503, content={"detail": detail})

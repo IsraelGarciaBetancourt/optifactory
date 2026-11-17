@@ -14,6 +14,9 @@ class Settings(BaseSettings):
     max_upload_bytes: int = 314_572_800
     import_batch_size: int = 5_000
 
+    openrouter_api_key: str = ""
+    openrouter_model: str = "~openai/gpt-luna-latest"
+
     # Auth / JWT
     jwt_secret_key: str = "change_me_super_secret_key_at_least_32_chars_long"
     jwt_algorithm: str = "HS256"

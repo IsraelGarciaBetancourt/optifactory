@@ -9,7 +9,60 @@ export type LotState = {
 };
 export type MachineState = { code: string; processing: LotState | null; queue: LotState[]; completed: number };
 export type SimulationSnapshot = { time: number; machines: Record<string, MachineState>; lots: LotState[]; materials: Record<string, number>; arrived: number; finished: number; finishedQuantity: number; complete: boolean; blocked: boolean };
+export type TransferEvent = { id: number; product: string; from: string; machine: string; startedAt: number };
 type Event = { time: number; seq: number; type: "arrival" | "finish" | "transfer"; product?: number; lot?: LotState };
+
+/** Genera una propuesta de lotes y llegadas a partir de la carga del plan. */
+export function buildPlanSchedule(config: SimulationConfig): SimulationConfig {
+  const count = config.products.length;
+  if (!count) return config;
+  const limit = Math.min(config.maxLots ?? 500, 40);
+  const perProduct = Math.max(1, Math.floor(limit / count));
+  const products = config.products.map((product) => ({ ...product, batchSize: Math.max(product.batchSize, Math.ceil(product.quantity / perProduct)) }));
+  const loads = new Map<string, number>();
+  for (const product of products) for (const operation of product.operations) {
+    loads.set(operation.machine, (loads.get(operation.machine) ?? 0) + product.quantity * operation.timePerUnit);
+  }
+  const horizon = Math.max(config.transportTime, ...loads.values());
+  return { ...config, products: products.map((product, index) => {
+    const batches = Math.ceil(product.quantity / product.batchSize);
+    const interval = Math.max(config.transportTime, horizon / Math.max(1, batches));
+    return { ...product, arrivalInterval: interval, firstArrival: interval * index / count };
+  }) };
+}
+
+export function checkPlanSchedule(config: SimulationConfig, plan: Array<{ machine_code: string; regular_capacity: number | string; overtime_capacity: number | string; regular_used: number | string; overtime_used: number | string }>): { error: string | null; horizon: number; completion: number | null } {
+  const loads = new Map<string, number>();
+  for (const product of config.products) for (const operation of product.operations) loads.set(operation.machine, (loads.get(operation.machine) ?? 0) + product.quantity * operation.timePerUnit);
+  const seenMachines = new Set<string>();
+  for (const row of plan) {
+    if (seenMachines.has(row.machine_code)) return { error: `La máquina ${row.machine_code} aparece más de una vez en el plan.`, horizon: 0, completion: null };
+    seenMachines.add(row.machine_code);
+    const regular = Number(row.regular_used), overtime = Number(row.overtime_used);
+    const regularCapacity = Number(row.regular_capacity), overtimeCapacity = Number(row.overtime_capacity);
+    if (![regular, overtime, regularCapacity, overtimeCapacity].every((value) => Number.isFinite(value) && value >= 0) || regular > regularCapacity + 0.01 || overtime > overtimeCapacity + 0.01) return { error: `La capacidad o el uso de la máquina ${row.machine_code} no es válido en el plan.`, horizon: 0, completion: null };
+    const expected = regular + overtime;
+    const actual = loads.get(row.machine_code) ?? 0;
+    if (!Number.isFinite(expected) || !Number.isFinite(actual) || Math.abs(expected - actual) > Math.max(0.01, Math.abs(expected) * 1e-6)) return { error: `La carga de la máquina ${row.machine_code} no coincide con el plan del módulo 05. Revisa cantidades y rutas.`, horizon: 0, completion: null };
+    loads.delete(row.machine_code);
+  }
+  if ([...loads.values()].some((load) => load > 1e-6)) return { error: "La ruta incluye una máquina que no está en el plan seleccionado.", horizon: 0, completion: null };
+  const used = plan.filter((row) => Number(row.regular_used) + Number(row.overtime_used) > 1e-6);
+  if (!used.length) return { error: "El plan no tiene carga de máquinas para este periodo.", horizon: 0, completion: null };
+  const horizon = Math.min(...used.map((row) => Number(row.regular_capacity) + Number(row.overtime_capacity)));
+  if (!Number.isFinite(horizon) || horizon <= 0) return { error: "No hay capacidad válida para comprobar el periodo.", horizon: 0, completion: null };
+  const result = new FactorySimulation(config).advance(horizon);
+  if (!result.complete) return { error: "Esta secuencia no termina dentro de la ventana supuesta del periodo. Revisa las rutas y el plan; no se ha demostrado que el plan sea imposible.", horizon, completion: null };
+  return { error: null, horizon, completion: result.time };
+}
+
+/** Ajusta los tamaños iniciales solo si el plan excede el límite de lotes. */
+export function fitInitialBatchSizes(items: Array<{ quantity: number; batchSize: number }>, maxLots: number): number[] {
+  const total = items.reduce((sum, item) => sum + Math.ceil(item.quantity / item.batchSize), 0);
+  if (total <= maxLots || items.length > maxLots || items.length === 0) return items.map((item) => item.batchSize);
+  const perProduct = Math.floor(maxLots / items.length);
+  return items.map((item) => Math.max(item.batchSize, Math.ceil(item.quantity / perProduct)));
+}
 
 export function validateSimulation(config: SimulationConfig): string | null {
   if (!config.products.length) return "Selecciona al menos un producto.";
@@ -44,6 +97,7 @@ export class FactorySimulation {
   private finished = 0;
   private finishedQuantity = 0;
   private events: Event[] = [];
+  private visualTransfers: TransferEvent[] = [];
   private machines: Record<string, MachineState> = {};
   private lots = new Map<number, LotState>();
   private materials: Record<string, number> = {};
@@ -61,6 +115,7 @@ export class FactorySimulation {
     });
     this.advance(0);
   }
+  drainTransfers(): TransferEvent[] { return this.visualTransfers.splice(0); }
   private schedule(event: Omit<Event, "seq">) { this.events.push({ ...event, seq: this.seq++ }); }
   private startNext(machine: MachineState, at: number) {
     if (machine.processing || !machine.queue.length) return;
@@ -99,6 +154,7 @@ export class FactorySimulation {
         this.lots.set(lot.id, lot); this.arrived++;
         if (enough) {
           for (const material of product.materials ?? []) this.materials[material.material] = Math.max(0, this.materials[material.material] - quantity * material.perUnit);
+          this.visualTransfers.push({ id: lot.id, product: lot.product, from: "__entrada__", machine: lot.machine, startedAt: lot.startedAt });
           this.schedule({ type: "transfer", lot, time: lot.endsAt });
         }
         const roundingTolerance = Math.max(product.quantity, product.batchSize) * Number.EPSILON * 8;
@@ -113,6 +169,7 @@ export class FactorySimulation {
         } else {
           lot.status = "transport"; lot.from = from; lot.machine = product.operations[lot.stage].machine;
           lot.startedAt = event.time; lot.endsAt = event.time + (product.operations[lot.stage - 1].transferTime ?? this.config.transportTime);
+          this.visualTransfers.push({ id: lot.id, product: lot.product, from, machine: lot.machine, startedAt: lot.startedAt });
           this.schedule({ type: "transfer", lot, time: lot.endsAt });
         }
         this.startNext(machine, event.time);

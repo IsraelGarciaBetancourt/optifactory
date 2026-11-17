@@ -4,6 +4,7 @@ Los documentos están agrupados por tema para que sea fácil encontrar guías, e
 
 ## Guías y criterios del proyecto
 
+- [Contexto unificado para la exposición y el GDD](CONTEXTO_EXPOSICION_GDD.md)
 - [Desarrollo local](guias/GUIA_DESARROLLO_LOCAL.md)
 - [Configuración de unidades](guias/CONFIGURACION_UNIDADES.md)
 - [Diccionario de datos](guias/data-dictionary.md)

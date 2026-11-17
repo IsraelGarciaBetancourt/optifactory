@@ -44,8 +44,10 @@ por la cantidad del lote. Se muestran el tiempo simulado, lotes ingresados y
 terminados, máquinas ocupadas y colas; los controles permiten pausar y cambiar
 la velocidad. La cantidad final puede dar lugar a un último lote parcial.
 
-La simulación descuenta del stock los materiales definidos por producto; si el
-stock es insuficiente, el lote espera material. Se usa el tiempo de cada tramo
+Por defecto, la simulación supone material suficiente para el plan; el optimizador
+no calcula compras ni disponibilidad de materias primas. Opcionalmente se puede
+activar el límite de materiales del archivo: si el stock es insuficiente, el lote
+espera material. Se usa el tiempo de cada tramo
 importado y el traslado general para la entrada o para tramos cuya asignación
 fue modificada. No hay reposición de materiales. La simulación admite hasta
 500 lotes y se ejecuta en la pantalla actual; no se guarda ni continúa al salir

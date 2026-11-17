@@ -70,3 +70,53 @@ test("llegada diferida, traslado por tramo y falta de material se respetan", () 
   assert.equal(state.time, 9);
   assert.equal(state.materials.MP, 0.5);
 });
+
+test("ajusta lotes grandes al límite sin modificar cantidades", async () => {
+  const { fitInitialBatchSizes } = await import("../app/lib/factory-simulation.ts");
+  const items = [{ quantity: 23244, batchSize: 1 }, { quantity: 3000, batchSize: 1 }, { quantity: 19, batchSize: 1 }, { quantity: 1400, batchSize: 1 }];
+  const sizes = fitInitialBatchSizes(items, 500);
+  assert.ok(items.reduce((total, item, i) => total + Math.ceil(item.quantity / sizes[i]), 0) <= 500);
+  assert.deepEqual(fitInitialBatchSizes([{ quantity: 10, batchSize: 2 }], 500), [2]);
+});
+
+test("la propuesta de programación conserva cantidades y distribuye llegadas", async () => {
+  const { buildPlanSchedule } = await import("../app/lib/factory-simulation.ts");
+  const input = { transportTime: 1, products: [{ code: "A", quantity: 23244, batchSize: 1, arrivalInterval: 5, operations: [{ stage: 1, machine: "M", timePerUnit: 2 }] }, { code: "B", quantity: 3000, batchSize: 1, arrivalInterval: 5, operations: [{ stage: 1, machine: "M", timePerUnit: 3 }] }] };
+  const result = buildPlanSchedule(input);
+  assert.deepEqual(result.products.map((p) => p.quantity), [23244, 3000]);
+  assert.ok(result.products.reduce((sum, p) => sum + Math.ceil(p.quantity / p.batchSize), 0) <= 40);
+  assert.ok(result.products.every((p) => p.arrivalInterval > 5));
+  assert.equal(validateSimulation(result), null);
+});
+
+test("comprueba carga y finalización dentro de la ventana del plan", async () => {
+  const { checkPlanSchedule } = await import("../app/lib/factory-simulation.ts");
+  const candidate = { transportTime: 1, products: [{ code: "A", quantity: 2, batchSize: 1, arrivalInterval: 1, operations: [{ stage: 1, machine: "M", timePerUnit: 2 }] }] };
+  const plan = [{ machine_code: "M", regular_capacity: 10, overtime_capacity: 0, regular_used: 4, overtime_used: 0 }];
+  assert.equal(checkPlanSchedule(candidate, plan).error, null);
+  assert.match(checkPlanSchedule(candidate, [{ ...plan[0], regular_used: 3 }]).error, /no coincide/);
+  assert.match(checkPlanSchedule(candidate, [{ ...plan[0], regular_capacity: 4 }]).error, /no termina/);
+});
+
+test("rechaza capacidad excedida y máquinas duplicadas", async () => {
+  const { checkPlanSchedule } = await import("../app/lib/factory-simulation.ts");
+  const candidate = { transportTime: 1, products: [{ code: "A", quantity: 2, batchSize: 1, arrivalInterval: 1, operations: [{ stage: 1, machine: "M", timePerUnit: 2 }] }] };
+  const row = { machine_code: "M", regular_capacity: 3, overtime_capacity: 5, regular_used: 4, overtime_used: 0 };
+  assert.match(checkPlanSchedule(candidate, [row]).error, /capacidad/);
+  const valid = { ...row, regular_capacity: 10 };
+  assert.match(checkPlanSchedule(candidate, [valid, valid]).error, /más de una vez/);
+});
+
+test("conserva traslados aunque ocurran entre actualizaciones de pantalla", () => {
+  const sim = new FactorySimulation({ transportTime: 1, products: [{ code: "A", quantity: 1, batchSize: 1, arrivalInterval: 1, operations: [{ stage: 1, machine: "M1", timePerUnit: 1 }, { stage: 2, machine: "M2", timePerUnit: 1 }] }] });
+  const initial = sim.drainTransfers();
+  assert.equal(initial.length, 1);
+  assert.equal(initial[0].from, "__entrada__");
+  const result = sim.advance(100);
+  assert.equal(result.complete, true);
+  const movements = sim.drainTransfers();
+  assert.equal(movements.length, 1);
+  assert.equal(movements[0].from, "M1");
+  assert.equal(movements[0].machine, "M2");
+  assert.deepEqual(sim.drainTransfers(), []);
+});

@@ -1,5 +1,7 @@
 "use client";
 
+import { ModuleGuide, ModuleRecovery } from "./ModuleGuide";
+
 import { authenticatedFetch } from "../lib/api";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -129,11 +131,12 @@ export function DemandSalesModule() {
 
   return <div className="module-view demand-module-view">
     <section className="module-hero">
-      <div className="module-hero-copy"><p className="eyebrow">Módulo 03</p><div className="module-title-row"><span><TrendingUp size={23} /></span><h1>Demanda y ventas</h1></div><p>Consulta precios, mercados, pronósticos contractuales y demanda por escenario a lo largo del horizonte de planificación.</p></div>
+      <div className="module-hero-copy"><p className="eyebrow">Módulo 03</p><div className="module-title-row"><span><TrendingUp size={23} /></span><h1>Demanda y ventas</h1></div><p>Revisa cuántos productos podrían pedir los clientes y a qué precio, con o sin contrato.</p></div>
       <span className="module-status available"><span className="connection-dot" />Operativo</span>
     </section>
+    <ModuleGuide moduleId="demand" />
 
-    {data && <section className="active-source-strip"><Database size={17} /><div><small>Dataset activo</small><strong>{data.dataset.original_filename}</strong></div><span>{data.dataset.version}</span><span>Actualizado {formatDate(data.dataset.created_at)}</span><button type="button" onClick={loadCommercialData} disabled={isLoading} aria-label="Actualizar módulo"><RefreshCw size={16} className={isLoading ? "is-spinning" : ""} /></button></section>}
+    {data && <section className="active-source-strip"><Database size={17} /><div><small>Archivo activo</small><strong>{data.dataset.original_filename}</strong></div><span>{data.dataset.version}</span><span>Actualizado {formatDate(data.dataset.created_at)}</span><button type="button" onClick={loadCommercialData} disabled={isLoading} aria-label="Actualizar módulo"><RefreshCw size={16} className={isLoading ? "is-spinning" : ""} /></button></section>}
 
     <section className="resource-metric-grid" aria-label="Resumen comercial">
       <CommercialMetric icon={<Store size={19} />} label="Mercados" value={data?.summary.market_count} detail={`${data?.summary.price_count ?? 0} precios registrados`} loading={isLoading} />
@@ -143,12 +146,13 @@ export function DemandSalesModule() {
     </section>
 
     {error && <section className="resource-state error"><AlertTriangle size={24} /><div><strong>No se pudo abrir el módulo</strong><p>{error}</p></div><button type="button" onClick={loadCommercialData}>Reintentar</button></section>}
-    {isLoading && !data && <section className="resource-state"><RefreshCw className="is-spinning" size={24} /><div><strong>Cargando demanda y ventas</strong><p>Consultando el dataset activo en PostgreSQL.</p></div></section>}
+    {error && <ModuleRecovery needsPlan={false} />}
+    {isLoading && !data && <section className="resource-state"><RefreshCw className="is-spinning" size={24} /><div><strong>Cargando demanda y ventas</strong><p>Buscando los datos del archivo activo.</p></div></section>}
 
     {data && <>
       <section className="resource-tabs" aria-label="Secciones comerciales">
-        <button type="button" className={activeTab === "non-contract" ? "active" : ""} onClick={() => setActiveTab("non-contract")}><Store size={17} />Mercado no contractual</button>
-        <button type="button" className={activeTab === "contract" ? "active" : ""} onClick={() => setActiveTab("contract")}><BriefcaseBusiness size={17} />Demanda contractual</button>
+        <button type="button" className={activeTab === "non-contract" ? "active" : ""} onClick={() => setActiveTab("non-contract")}><Store size={17} />Ventas sin contrato</button>
+        <button type="button" className={activeTab === "contract" ? "active" : ""} onClick={() => setActiveTab("contract")}><BriefcaseBusiness size={17} />Pedidos con contrato</button>
         <button type="button" className={activeTab === "scenarios" ? "active" : ""} onClick={() => setActiveTab("scenarios")}><BadgePercent size={17} />Escenarios y condiciones</button>
       </section>
 
@@ -182,7 +186,7 @@ function NonContractView({ data, products, markets, selectedProduct, selectedMar
   const totalDemand = series.reduce((total, item) => total + item.demand, 0);
   const averagePrice = series.length ? series.reduce((total, item) => total + item.price, 0) / series.length : 0;
   return <section className="commercial-panel">
-    <CommercialHeading eyebrow="Mercado abierto" title="Demanda no contractual" description="Compara la demanda del escenario seleccionado con el precio registrado para cada periodo." />
+    <CommercialHeading eyebrow="Mercado abierto" title="Demanda sin contrato" description="Compara la demanda del escenario seleccionado con el precio registrado para cada periodo." />
     <div className="commercial-filters"><SelectField label="Producto" value={selectedProduct} options={products} onChange={onProductChange} /><SelectField label="Mercado" value={selectedMarket} options={markets} onChange={onMarketChange} /><ScenarioSelect scenarios={data.scenarios.map((item) => item.scenario)} value={scenario} onChange={onScenarioChange} /></div>
     <div className="commercial-summary"><article><small>Demanda del escenario</small><strong>{formatNumber(totalDemand)}</strong><span>total del horizonte</span></article><article><small>Precio promedio</small><strong>{formatUsd(averagePrice, 4)}</strong><span>USD · supuesto del proyecto</span></article><article><small>Combinación</small><strong>{selectedProduct} · {selectedMarket}</strong><span>escenario {scenario}</span></article></div>
     <CommercialChart data={series} bars={[{ key: "demand", name: "Demanda", color: "#3478dd" }]} line={{ key: "price", name: "Precio", color: "#e49a32" }} />
@@ -208,7 +212,7 @@ function ContractView({ data, customers, products, selectedCustomer, selectedPro
   const demandTotal = series.reduce((total, item) => total + item.demand, 0);
   const market = series.find((item) => item.market !== "—")?.market ?? "—";
   return <section className="commercial-panel">
-    <CommercialHeading eyebrow="Acuerdos comerciales" title="Pronóstico y demanda contractual" description="Contrasta el pronóstico base con la demanda publicada para el escenario seleccionado." />
+    <CommercialHeading eyebrow="Acuerdos comerciales" title="Pedidos previstos con contrato" description="Contrasta el pronóstico base con la demanda publicada para el escenario seleccionado." />
     <div className="commercial-filters"><SelectField label="Cliente" value={selectedCustomer} options={customers} onChange={onCustomerChange} /><SelectField label="Producto" value={selectedProduct} options={products} onChange={onProductChange} /><ScenarioSelect scenarios={data.scenarios.map((item) => item.scenario)} value={scenario} onChange={onScenarioChange} /></div>
     <div className="commercial-summary"><article><small>Pronóstico total</small><strong>{formatNumber(forecastTotal)}</strong><span>horizonte completo</span></article><article><small>Demanda del escenario</small><strong>{formatNumber(demandTotal)}</strong><span>escenario {scenario}</span></article><article><small>Cliente y mercado</small><strong>{selectedCustomer} · {market}</strong><span>producto {selectedProduct}</span></article></div>
     <CommercialChart data={series} bars={[{ key: "forecast", name: "Pronóstico", color: "#35bda8" }, { key: "demand", name: "Demanda", color: "#3478dd" }]} line={{ key: "price", name: "Precio base", color: "#e49a32" }} />
@@ -218,7 +222,7 @@ function ContractView({ data, customers, products, selectedCustomer, selectedPro
 
 function ScenariosView({ data }: { data: CommercialDataOverview }) {
   return <section className="commercial-panel">
-    <CommercialHeading eyebrow="Incertidumbre de demanda" title="Escenarios y condiciones contractuales" description="Mantiene por separado la probabilidad publicada y la probabilidad normalizada usada para cálculos." />
+    <CommercialHeading eyebrow="Situaciones posibles de demanda" title="Escenarios y condiciones contractuales" description="Mantiene por separado la probabilidad publicada y la probabilidad normalizada usada para cálculos." />
     <div className="probability-totals"><article><small>Suma original</small><strong className="warning">{formatNumber(data.summary.source_probability_total, 4)}</strong><span>Valores publicados</span></article><article><small>Suma normalizada</small><strong>{formatNumber(data.summary.normalized_probability_total, 4)}</strong><span>Base probabilística</span></article><article><small>Escenarios</small><strong>{data.summary.scenario_count}</strong><span>Opciones de demanda</span></article></div>
     <div className="scenario-grid">{data.scenarios.map((item) => <article key={item.scenario}><div><span>Escenario {item.scenario}</span><strong>{formatPercent(item.normalized_probability)}</strong></div><div className="probability-track"><span style={{ width: `${numeric(item.normalized_probability) * 100}%` }} /></div><small>Original {formatPercent(item.source_probability)} · Normalizada {formatPercent(item.normalized_probability)}</small></article>)}</div>
     <div className="commercial-split"><section><div className="commercial-subheading"><BadgePercent size={18} /><div><strong>Flexibilidad y descuentos</strong><small>Condiciones originales del contrato</small></div></div><CommercialTable headers={["Contrato", "Cliente", "Flexibilidad", "Descuento"]} rows={data.contract_terms.map((item) => [item.contract_code, item.customer_code, formatPercent(item.flexibility), formatPercent(item.discount)])} /></section><section><div className="commercial-subheading"><Store size={18} /><div><strong>Relaciones comerciales</strong><small>Catálogos vinculados</small></div></div><div className="association-list">{data.markets.map((market) => { const products = data.product_markets.filter((item) => item.market_code === market).map((item) => item.product_code); const customers = data.customer_markets.filter((item) => item.market_code === market).map((item) => item.customer_code); return <article key={market}><span>{market}</span><div><strong>{products.length} productos</strong><small>{products.join(", ") || "Sin productos"} · Clientes: {customers.join(", ") || "ninguno"}</small></div></article>; })}</div></section></div>
@@ -238,9 +242,9 @@ function ScenarioSelect({ scenarios, value, onChange }: { scenarios: number[]; v
 }
 
 function CommercialChart({ data, bars, line }: { data: object[]; bars: Array<{ key: string; name: string; color: string }>; line: { key: string; name: string; color: string } }) {
-  return <div className="commercial-chart"><ResponsiveContainer width="100%" height="100%"><ComposedChart data={data} margin={{ top: 10, right: 14, left: -12, bottom: 0 }}><CartesianGrid stroke="#e9edf3" strokeDasharray="3 3" /><XAxis dataKey="period" tick={{ fontSize: 10, fill: "#77869a" }} /><YAxis yAxisId="quantity" tick={{ fontSize: 9, fill: "#77869a" }} /><YAxis yAxisId="price" orientation="right" tick={{ fontSize: 9, fill: "#b17624" }} /><Tooltip /><Legend wrapperStyle={{ fontSize: "10px" }} />{bars.map((bar) => <Bar key={bar.key} yAxisId="quantity" dataKey={bar.key} name={bar.name} fill={bar.color} radius={[3, 3, 0, 0]} />)}<Line yAxisId="price" type="monotone" dataKey={line.key} name={line.name} stroke={line.color} strokeWidth={2} dot={{ r: 2 }} /></ComposedChart></ResponsiveContainer></div>;
+  return <div className="commercial-chart"><ResponsiveContainer width="100%" height="100%"><ComposedChart data={data} margin={{ top: 10, right: 14, left: -12, bottom: 0 }}><CartesianGrid stroke="#e9edf3" strokeDasharray="3 3" /><XAxis dataKey="period" tick={{ fontSize: 12, fill: "#77869a" }} /><YAxis yAxisId="quantity" tick={{ fontSize: 12, fill: "#77869a" }} /><YAxis yAxisId="price" orientation="right" tick={{ fontSize: 12, fill: "#b17624" }} /><Tooltip /><Legend wrapperStyle={{ fontSize: "12px" }} />{bars.map((bar) => <Bar key={bar.key} yAxisId="quantity" dataKey={bar.key} name={bar.name} fill={bar.color} radius={[3, 3, 0, 0]} />)}<Line yAxisId="price" type="monotone" dataKey={line.key} name={line.name} stroke={line.color} strokeWidth={2} dot={{ r: 2 }} /></ComposedChart></ResponsiveContainer></div>;
 }
 
 function CommercialTable({ headers, rows }: { headers: string[]; rows: Array<Array<string | number>> }) {
-  return <div className="resource-table commercial-table"><table><thead><tr>{headers.map((header) => <th key={header}>{header}</th>)}</tr></thead><tbody>{rows.map((row, rowIndex) => <tr key={rowIndex}>{row.map((cell, cellIndex) => <td key={`${rowIndex}-${cellIndex}`}>{cell}</td>)}</tr>)}</tbody></table></div>;
+  return <div className="resource-table commercial-table"><table><thead><tr>{headers.map((header) => <th scope="col" key={header}>{header}</th>)}</tr></thead><tbody>{rows.map((row, rowIndex) => <tr key={rowIndex}>{row.map((cell, cellIndex) => <td key={`${rowIndex}-${cellIndex}`}>{cell}</td>)}</tr>)}</tbody></table></div>;
 }

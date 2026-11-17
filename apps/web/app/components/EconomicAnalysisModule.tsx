@@ -1,5 +1,7 @@
 "use client";
 
+import { ModuleGuide, ModuleRecovery } from "./ModuleGuide";
+
 import { authenticatedFetch } from "../lib/api";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -164,29 +166,33 @@ export function EconomicAnalysisModule() {
 
   return <div className="module-view economic-module-view">
     <section className="module-hero">
-      <div className="module-hero-copy"><p className="eyebrow">Módulo 04</p><div className="module-title-row"><span><CircleDollarSign size={23} /></span><h1>Costos y rentabilidad modelada</h1></div><p>Compara precios, costos de producto y márgenes directos para preparar la función económica del optimizador.</p></div>
+      <div className="module-hero-copy"><p className="eyebrow">Módulo 04</p><div className="module-title-row"><span><CircleDollarSign size={23} /></span><h1>Costos e ingresos previstos</h1></div><p>Descubre cuánto queda de cada venta después de cubrir el costo del producto y compara las condiciones de venta.</p></div>
       <span className="module-status available"><span className="connection-dot" />Operativo</span>
     </section>
+    <ModuleGuide moduleId="costs" />
 
-    {data && <section className="active-source-strip"><Database size={17} /><div><small>Dataset activo</small><strong>{data.dataset.original_filename}</strong></div><span>{data.dataset.version}</span><span>Actualizado {formatDate(data.dataset.created_at)}</span><button type="button" onClick={loadEconomicData} disabled={isLoading} aria-label="Actualizar módulo"><RefreshCw size={16} className={isLoading ? "is-spinning" : ""} /></button></section>}
+    {data && <section className="active-source-strip"><Database size={17} /><div><small>Archivo activo</small><strong>{data.dataset.original_filename}</strong></div><span>{data.dataset.version}</span><span>Actualizado {formatDate(data.dataset.created_at)}</span><button type="button" onClick={loadEconomicData} disabled={isLoading} aria-label="Actualizar módulo"><RefreshCw size={16} className={isLoading ? "is-spinning" : ""} /></button></section>}
+
+    {data && <section className="economic-guide"><div><strong>¿Cómo leer este módulo?</strong><p>Elige un producto y compara su precio con su costo. La diferencia es el <b>margen directo por unidad</b>.</p></div><div className="economic-formula"><span>Precio de venta</span><b>−</b><span>Costo del producto</span><b>=</b><span>Margen directo</span></div><p>Este margen aún no descuenta máquinas, almacenamiento ni otros gastos; por eso no representa la ganancia final.</p></section>}
 
     {data && <section className="currency-assumption"><BadgeDollarSign size={19} /><div><strong>Moneda de trabajo: dólares estadounidenses (USD)</strong><p>{data.assumptions.currency_note} Los valores originales de PostgreSQL permanecen sin cambios.</p></div><span>Supuesto del proyecto</span></section>}
 
     <section className="resource-metric-grid" aria-label="Resumen económico">
-      <EconomicMetric icon={<Boxes size={19} />} label="Costo promedio producto" value={data ? usd(data.summary.average_product_cost, 4) : undefined} detail={`${data?.summary.product_count ?? 0} productos`} loading={isLoading} />
-      <EconomicMetric icon={<TrendingUp size={19} />} label="Precio no contractual" value={data ? usd(data.summary.average_non_contract_price, 4) : undefined} detail="Promedio descriptivo" loading={isLoading} />
-      <EconomicMetric icon={<Scale size={19} />} label="Registros con margen +" value={data ? `${data.summary.profitable_non_contract_price_count}/${data.summary.non_contract_price_count}` : undefined} detail="Antes de otros costos" loading={isLoading} />
-      <EconomicMetric icon={<Factory size={19} />} label="Parámetro de inventario" value={data ? usd(data.summary.holding_cost, 6) : undefined} detail="Base de aplicación pendiente" loading={isLoading} />
+      <EconomicMetric icon={<Boxes size={19} />} label="Costo promedio por producto" value={data ? usd(data.summary.average_product_cost, 4) : undefined} detail={`${data?.summary.product_count ?? 0} productos`} loading={isLoading} />
+      <EconomicMetric icon={<TrendingUp size={19} />} label="Precio promedio de venta libre" value={data ? usd(data.summary.average_non_contract_price, 4) : undefined} detail="Promedio de los precios del archivo" loading={isLoading} />
+      <EconomicMetric icon={<Scale size={19} />} label="Precios que cubren el costo de producto" value={data ? `${data.summary.profitable_non_contract_price_count}/${data.summary.non_contract_price_count}` : undefined} detail="Falta descontar máquinas e inventario" loading={isLoading} />
+      <EconomicMetric icon={<Factory size={19} />} label="Costo de almacenamiento" value={data ? usd(data.summary.holding_cost, 6) : undefined} detail="Valor usado por el modelo" loading={isLoading} />
     </section>
 
     {error && <section className="resource-state error"><AlertTriangle size={24} /><div><strong>No se pudo abrir el módulo</strong><p>{error}</p></div><button type="button" onClick={loadEconomicData}>Reintentar</button></section>}
-    {isLoading && !data && <section className="resource-state"><RefreshCw className="is-spinning" size={24} /><div><strong>Cargando costos y precios</strong><p>Consultando el dataset activo en PostgreSQL.</p></div></section>}
+    {error && <ModuleRecovery needsPlan={false} />}
+    {isLoading && !data && <section className="resource-state"><RefreshCw className="is-spinning" size={24} /><div><strong>Cargando costos y precios</strong><p>Buscando los datos del archivo activo.</p></div></section>}
 
     {data && <>
       <section className="resource-tabs" aria-label="Secciones económicas">
-        <button type="button" className={activeTab === "margins" ? "active" : ""} onClick={() => setActiveTab("margins")}><TrendingUp size={17} />Margen no contractual</button>
-        <button type="button" className={activeTab === "contracts" ? "active" : ""} onClick={() => setActiveTab("contracts")}><CircleDollarSign size={17} />Economía contractual</button>
-        <button type="button" className={activeTab === "parameters" ? "active" : ""} onClick={() => setActiveTab("parameters")}><Factory size={17} />Parámetros de costo</button>
+        <button type="button" className={activeTab === "margins" ? "active" : ""} onClick={() => setActiveTab("margins")}><TrendingUp size={17} />Ventas libres</button>
+        <button type="button" className={activeTab === "contracts" ? "active" : ""} onClick={() => setActiveTab("contracts")}><CircleDollarSign size={17} />Ventas por contrato</button>
+        <button type="button" className={activeTab === "parameters" ? "active" : ""} onClick={() => setActiveTab("parameters")}><Factory size={17} />Otros costos</button>
       </section>
 
       {activeTab === "margins" && <NonContractMarginView data={data} products={products} markets={markets} product={product} market={market} scenario={scenario} rows={nonContractRows} onProduct={setProduct} onMarket={setMarket} onScenario={setScenario} />}
@@ -214,11 +220,11 @@ function NonContractMarginView({ data, products, markets, product, market, scena
   const potentialRevenue = eligibleRows.reduce((total, item) => total + item.price * item.demand, 0);
   const potentialContribution = eligibleRows.reduce((total, item) => total + item.margin * item.demand, 0);
   return <section className="economic-panel">
-    <EconomicHeading eyebrow="Oportunidad de mercado" title="Margen no contractual" description="Identifica periodos económicamente atractivos antes de considerar capacidad, máquinas e inventario." />
+    <EconomicHeading eyebrow="Oportunidad de mercado" title="Ventas libres" description="Explora las ventas opcionales. Selecciona un producto, mercado y escenario para ver cómo cambian los precios y costos en cada periodo." />
     <div className="commercial-filters"><TextSelect label="Producto" value={product} options={products} onChange={onProduct} /><TextSelect label="Mercado" value={market} options={markets} onChange={onMarket} /><NumberSelect label="Escenario" value={scenario} options={data.scenarios} onChange={onScenario} /></div>
-    <div className="economic-summary"><article><small>Demanda elegible</small><strong>{number(eligibleDemand)}</strong><span>solo periodos con margen positivo</span></article><article><small>Ingreso potencial</small><strong>{usd(potentialRevenue)}</strong><span>sin restricción de capacidad</span></article><article><small>Contribución directa potencial</small><strong className={potentialContribution >= 0 ? "positive-value" : "negative-value"}>{usd(potentialContribution)}</strong><span>antes de otros costos</span></article></div>
+    <div className="economic-summary"><article><small>Demanda con margen positivo</small><strong>{number(eligibleDemand)}</strong><span>unidades en periodos con precio superior al costo</span></article><article><small>Ingreso potencial</small><strong>{usd(potentialRevenue)}</strong><span>si se atendiera toda esa demanda</span></article><article><small>Margen directo potencial</small><strong className={potentialContribution >= 0 ? "positive-value" : "negative-value"}>{usd(potentialContribution)}</strong><span>sin descontar máquinas ni almacenamiento</span></article></div>
     <EconomicChart data={rows} priceKey="price" priceName="Precio" />
-    <EconomicTable headers={["Periodo", "Demanda", "Precio USD", "Costo producto", "Margen directo", "Margen %", "Decisión preliminar"]} rows={rows.map((item) => [item.period, number(item.demand), usd(item.price, 4), usd(item.cost, 4), usd(item.margin, 4), marginPercent(item.marginPct), item.isProfitable ? "Evaluar producción" : "No rentable"])} statusIndex={6} />
+    <EconomicTable headers={["Periodo", "Demanda", "Precio USD", "Costo producto", "Margen directo", "Margen %", "Resultado por unidad"]} rows={rows.map((item) => [item.period, number(item.demand), usd(item.price, 4), usd(item.cost, 4), usd(item.margin, 4), marginPercent(item.marginPct), item.isProfitable ? "Precio mayor al costo" : item.margin === 0 ? "Precio igual al costo" : "Precio menor al costo"])} statusIndex={6} />
     <p className="economic-footnote">La contribución potencial supone atender toda la demanda rentable del escenario. El optimizador decidirá cuánto puede producirse realmente.</p>
   </section>;
 }
@@ -230,9 +236,9 @@ function ContractEconomicsView({ data, customers, products, terms, customer, pro
   const totalDemand = rows.reduce((total, item) => total + item.demand, 0);
   const revenue = rows.reduce((total, item) => total + item.revenue, 0);
   const contribution = rows.reduce((total, item) => total + item.contribution, 0);
-  const termOptions = terms.map((item) => ({ value: termKey(item), label: `${item.contract_code} · flex. ${percent(item.flexibility)} · desc. ${percent(item.discount)}` }));
+  const termOptions = terms.map((item) => ({ value: termKey(item), label: `${item.contract_code} · flexibilidad ${percent(item.flexibility)} · descuento ${percent(item.discount)}` }));
   return <section className="economic-panel">
-    <EconomicHeading eyebrow="Compromiso obligatorio" title="Economía contractual" description="Calcula el ingreso y margen directo de la demanda que la fábrica debe cumplir, aplicando la condición contractual seleccionada." />
+    <EconomicHeading eyebrow="Compromiso obligatorio" title="Ventas por contrato" description="Revisa los pedidos que la fábrica debe cumplir y cómo afecta el descuento acordado al precio y al margen directo." />
     <div className="commercial-filters contract-economic-filters"><TextSelect label="Cliente" value={customer} options={customers} onChange={onCustomer} /><TextSelect label="Producto" value={product} options={products} onChange={onProduct} /><NumberSelect label="Escenario" value={scenario} options={data.scenarios} onChange={onScenario} /><LabeledSelect label="Condición" value={selectedTermKey} options={termOptions} onChange={onTerm} /></div>
     <div className="economic-summary"><article><small>Demanda obligatoria</small><strong>{number(totalDemand)}</strong><span>escenario {scenario}</span></article><article><small>Ingreso contractual</small><strong>{usd(revenue)}</strong><span>descuento {percent(selectedTerm?.discount)}</span></article><article><small>Contribución directa</small><strong className={contribution >= 0 ? "positive-value" : "negative-value"}>{usd(contribution)}</strong><span>debe cumplirse aunque sea negativa</span></article></div>
     <EconomicChart data={rows.map((item) => ({ ...item, price: item.effectivePrice }))} priceKey="price" priceName="Precio efectivo" />
@@ -242,11 +248,22 @@ function ContractEconomicsView({ data, customers, products, terms, customer, pro
 }
 
 function CostParametersView({ data }: { data: EconomicAnalysisOverview }) {
-  return <section className="economic-panel">
-    <EconomicHeading eyebrow="Valores originales interpretados en USD" title="Parámetros de costo" description="Presenta cada familia por separado porque su base de aplicación se incorporará con las variables del plan de producción." />
-    <div className="cost-parameter-grid"><section><div className="cost-section-heading"><Boxes size={18} /><div><strong>Costos por producto</strong><small>Costo directo, lote e inventario inicial</small></div></div><div className="product-cost-grid">{data.product_costs.map((item) => <article key={item.product_code}><span>{item.product_code}</span><div><small>Costo interpretado</small><strong>{usd(item.product_cost, 4)}</strong><p>Lote mínimo: {number(item.minimum_lot_size)} · Stock inicial: {number(item.initial_stock)}</p></div></article>)}</div></section><section><div className="cost-section-heading"><Factory size={18} /><div><strong>Costos por máquina</strong><small>Parámetros base e incremental</small></div></div><div className="resource-table machine-cost-table"><table><thead><tr><th>Máquina</th><th>Costo</th><th>Incremental</th></tr></thead><tbody>{data.machine_costs.map((item) => <tr key={item.machine_code}><td><span className="table-code">{item.machine_code}</span></td><td>{usd(item.cost, 4)}</td><td>{usd(item.incremental_cost, 4)}</td></tr>)}</tbody></table></div></section></div>
-    <div className="holding-parameter"><CircleDollarSign size={20} /><div><small>Parámetro de almacenamiento</small><strong>{usd(data.summary.holding_cost, 6)}</strong><p>Se aplicará al inventario cuando el modelo defina con precisión su base temporal y cuantitativa.</p></div></div>
-    <div className="cost-boundary"><AlertTriangle size={17} /><p>Los costos de máquina y almacenamiento no se suman todavía al costo del producto. Hacerlo sin conocer las cantidades producidas, el uso de capacidad y el inventario generaría doble conteo o una cifra sin base compatible.</p></div>
+  const example = data.machine_costs[0];
+  return <section className="economic-panel cost-explainer">
+    <EconomicHeading eyebrow="Datos para calcular un plan" title="¿Qué costos considera el modelo?" description="Estos valores ayudan a calcular el costo de producir, usar máquinas y mantener productos almacenados. Se muestran en dólares según el supuesto del proyecto." />
+    <section className="cost-explainer-section">
+      <h3>1. Costo de cada producto</h3>
+      <p>Es el costo que el modelo asigna a cada unidad producida. El lote mínimo indica la menor cantidad que se produce cuando se activa un lote; el inventario inicial es lo que ya hay al comenzar.</p>
+      <div className="cost-product-cards">{data.product_costs.map((item) => <article key={item.product_code}><div className="cost-product-top"><span>Producto {item.product_code}</span><span>Por unidad</span></div><strong>{usd(item.product_cost, 4)}</strong><dl><div><dt>Lote mínimo</dt><dd>{number(item.minimum_lot_size)} unidades</dd></div><div><dt>Inventario inicial</dt><dd>{number(item.initial_stock)} unidades</dd></div></dl></article>)}</div>
+    </section>
+    <section className="cost-explainer-section">
+      <h3>2. Costo de uso de máquinas</h3>
+      <p>El costo regular se multiplica por el tiempo de uso de cada máquina. Si se usa capacidad extraordinaria, se aplica el recargo indicado sobre esa tarifa. La unidad física de tiempo aún no está confirmada.</p>
+      {example && <p className="cost-example">Ejemplo: la máquina {example.machine_code} tiene una tarifa regular de <b>{usd(example.cost, 4)}</b> y un recargo extraordinario de <b>{percent(example.incremental_cost)}</b>. Su tarifa extraordinaria es <b>{usd(numeric(example.cost) * (1 + numeric(example.incremental_cost)), 4)}</b> por unidad de uso.</p>}
+      <div className="resource-table machine-cost-table"><table><thead><tr><th scope="col">Máquina</th><th scope="col">Tarifa regular</th><th scope="col">Recargo extraordinario</th><th scope="col">Tarifa extraordinaria</th></tr></thead><tbody>{data.machine_costs.map((item) => <tr key={item.machine_code}><td><span className="table-code">{item.machine_code}</span></td><td>{usd(item.cost, 4)}</td><td>{percent(item.incremental_cost)}</td><td>{usd(numeric(item.cost) * (1 + numeric(item.incremental_cost)), 4)}</td></tr>)}</tbody></table></div>
+    </section>
+    <section className="cost-explainer-section"><h3>3. Costo de almacenamiento</h3><p>El modelo multiplica <b>{usd(data.summary.holding_cost, 6)}</b> por cada unidad que queda en inventario al final de cada periodo.</p><p className="cost-example">Ejemplo: si quedan 1.000 unidades, el costo de ese periodo sería <b>{usd(numeric(data.summary.holding_cost) * 1000, 4)}</b>.</p></section>
+    <div className="cost-boundary"><AlertTriangle size={17} /><p>Estos costos se calculan juntos en el plan de producción. El margen directo de las otras pestañas solo resta el costo del producto al precio de venta.</p></div>
   </section>;
 }
 
@@ -267,9 +284,9 @@ function LabeledSelect({ label, value, options, onChange }: { label: string; val
 }
 
 function EconomicChart({ data, priceKey, priceName }: { data: object[]; priceKey: string; priceName: string }) {
-  return <div className="commercial-chart economic-chart"><ResponsiveContainer width="100%" height="100%"><LineChart data={data} margin={{ top: 10, right: 20, left: 0, bottom: 0 }}><CartesianGrid stroke="#e9edf3" strokeDasharray="3 3" /><XAxis dataKey="period" tick={{ fontSize: 10, fill: "#77869a" }} /><YAxis tick={{ fontSize: 9, fill: "#77869a" }} tickFormatter={(value) => `$${number(value, 2)}`} /><Tooltip formatter={(value) => usd(value as number, 4)} /><Legend wrapperStyle={{ fontSize: "10px" }} /><Line type="monotone" dataKey={priceKey} name={priceName} stroke="#3478dd" strokeWidth={2} dot={{ r: 2 }} /><Line type="monotone" dataKey="cost" name="Costo producto" stroke="#e49a32" strokeWidth={2} dot={{ r: 2 }} /><Line type="monotone" dataKey="margin" name="Margen directo" stroke="#19a58e" strokeWidth={2} dot={{ r: 2 }} /></LineChart></ResponsiveContainer></div>;
+  return <div className="commercial-chart economic-chart"><ResponsiveContainer width="100%" height="100%"><LineChart data={data} margin={{ top: 10, right: 20, left: 0, bottom: 0 }}><CartesianGrid stroke="#e9edf3" strokeDasharray="3 3" /><XAxis dataKey="period" tick={{ fontSize: 12, fill: "#77869a" }} /><YAxis tick={{ fontSize: 12, fill: "#77869a" }} tickFormatter={(value) => `$${number(value, 2)}`} /><Tooltip formatter={(value) => usd(value as number, 4)} /><Legend wrapperStyle={{ fontSize: "12px" }} /><Line type="monotone" dataKey={priceKey} name={priceName} stroke="#3478dd" strokeWidth={2} dot={{ r: 2 }} /><Line type="monotone" dataKey="cost" name="Costo producto" stroke="#e49a32" strokeWidth={2} dot={{ r: 2 }} /><Line type="monotone" dataKey="margin" name="Margen directo" stroke="#19a58e" strokeWidth={2} dot={{ r: 2 }} /></LineChart></ResponsiveContainer></div>;
 }
 
 function EconomicTable({ headers, rows, statusIndex }: { headers: string[]; rows: Array<Array<string | number>>; statusIndex?: number }) {
-  return <div className="resource-table commercial-table economic-table"><table><thead><tr>{headers.map((header) => <th key={header}>{header}</th>)}</tr></thead><tbody>{rows.map((row, rowIndex) => <tr key={rowIndex}>{row.map((cell, cellIndex) => <td key={`${rowIndex}-${cellIndex}`}>{statusIndex === cellIndex ? <span className={String(cell).startsWith("No") ? "economic-status negative" : "economic-status positive"}>{cell}</span> : cell}</td>)}</tr>)}</tbody></table></div>;
+  return <div className="resource-table commercial-table economic-table"><table><thead><tr>{headers.map((header) => <th scope="col" key={header}>{header}</th>)}</tr></thead><tbody>{rows.map((row, rowIndex) => <tr key={rowIndex}>{row.map((cell, cellIndex) => <td key={`${rowIndex}-${cellIndex}`}>{statusIndex === cellIndex ? <span className={!String(cell).startsWith("Precio mayor") ? "economic-status negative" : "economic-status positive"}>{cell}</span> : cell}</td>)}</tr>)}</tbody></table></div>;
 }
