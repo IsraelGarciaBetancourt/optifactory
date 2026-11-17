@@ -6,7 +6,7 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-cable_io}
       POSTGRES_USER: ${POSTGRES_USER:-cable_io}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_production_secure_pwd}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in Coolify}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -41,11 +41,20 @@ services:
       redis:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-cable_io}:${POSTGRES_PASSWORD:-change_me_production_secure_pwd}@db:5432/${POSTGRES_DB:-cable_io}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-cable_io}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in Coolify}@db:5432/${POSTGRES_DB:-cable_io}
       CELERY_BROKER_URL: redis://redis:6379/0
       CELERY_RESULT_BACKEND: redis://redis:6379/1
-      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+      CORS_ORIGINS: ${CORS_ORIGINS:?Set CORS_ORIGINS in Coolify}
       IMPORT_STORAGE_DIR: /app/var/imports
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in Coolify}
+      JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
+      JWT_ACCESS_TOKEN_EXPIRE_MINUTES: ${JWT_ACCESS_TOKEN_EXPIRE_MINUTES:-480}
+      JWT_REFRESH_TOKEN_EXPIRE_DAYS: ${JWT_REFRESH_TOKEN_EXPIRE_DAYS:-30}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in Coolify}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?Set ADMIN_EMAIL in Coolify}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-~openai/gpt-luna-latest}
       APP_ENV: production
     volumes:
       - import_storage:/app/var/imports
@@ -72,7 +81,7 @@ services:
       api:
         condition: service_started
     environment:
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-cable_io}:${POSTGRES_PASSWORD:-change_me_production_secure_pwd}@db:5432/${POSTGRES_DB:-cable_io}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-cable_io}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in Coolify}@db:5432/${POSTGRES_DB:-cable_io}
       CELERY_BROKER_URL: redis://redis:6379/0
       CELERY_RESULT_BACKEND: redis://redis:6379/1
       IMPORT_STORAGE_DIR: /app/var/imports
@@ -87,7 +96,7 @@ services:
       context: ../apps/web
       dockerfile: Dockerfile
       args:
-        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000/api/v1}
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:?Set NEXT_PUBLIC_API_BASE_URL in Coolify}
     container_name: optifactory-web
     restart: always
     depends_on:
