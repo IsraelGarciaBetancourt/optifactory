@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { checkPlanSchedule, fitInitialBatchSizes, buildPlanSchedule, validateSimulation, type SimulationConfig } from "../../lib/factory-simulation";
+import { checkPlanSchedule, fitInitialBatchSizes, buildPlanSchedule, proposeStageAssignments, validateSimulation, type SimulationConfig } from "../../lib/factory-simulation";
 import type { OptimizationMachinePlan } from "../../lib/production-optimization-types";
 import type { ImportedSimulation, ProductResource } from "../../lib/production-resources-types";
 
@@ -15,7 +15,10 @@ export function SimulationSetup({ products, imported, selected, onSelected, lock
     const adjusted = new Map(active.map((p, index) => [p.product_code, sizes[index]]));
     return Object.fromEntries(products.map((p) => {
       const source = imported?.products.find((item) => item.code === p.product_code);
-      return [p.product_code, { included: (planned[p.product_code] ?? 0) > 0, quantity: String(planned[p.product_code] ?? 0), batchSize: String(adjusted.get(p.product_code) ?? source?.batchSize ?? 1), arrivalInterval: String(source?.arrivalInterval ?? 1), firstArrival: String(source?.firstArrival ?? 0), machines: Object.fromEntries((source?.operations ?? []).map((op) => [`${op.order}:${op.stage}`, op.machine])) }];
+      const assignedMachines = source?.operations?.length
+        ? Object.fromEntries(source.operations.map((op) => [`${op.order}:${op.stage}`, op.machine]))
+        : proposeStageAssignments(p.route, p.machines);
+      return [p.product_code, { included: (planned[p.product_code] ?? 0) > 0, quantity: String(planned[p.product_code] ?? 0), batchSize: String(adjusted.get(p.product_code) ?? source?.batchSize ?? 1), arrivalInterval: String(source?.arrivalInterval ?? 1), firstArrival: String(source?.firstArrival ?? 0), machines: assignedMachines }];
     }));
   });
   const [limitMaterials, setLimitMaterials] = useState(false);
@@ -65,7 +68,16 @@ export function SimulationSetup({ products, imported, selected, onSelected, lock
     <p className="factory-lot-summary">Se calcula una propuesta de lotes a partir de las cantidades del plan. Antes de iniciar se comprueba que termine en la ventana supuesta y que la carga coincida con el módulo 05.</p>
     {limitMaterials && shortages.length > 0 && <div className="factory-material-warning" role="status"><strong>Los materiales no alcanzan para todo el plan</strong><p>{shortages.map((m) => `${m.code}: disponible ${m.stock.toLocaleString("es-PE")}, necesario ${m.needed.toLocaleString("es-PE", { maximumFractionDigits: 2 })} ${m.unit}`).join(" · ")}. Los lotes que no tengan material quedarán esperando; no hay reposición automática.</p><p>Abre «Revisar productos y rutas» para cambiar el material inicial de esta simulación.</p></div>}
     {!limitMaterials && <p className="factory-sim-explainer">Materiales: se supone disponibilidad suficiente para el plan. Puedes activar un límite en los ajustes.</p>}
-    {imported && <div className="factory-sim-start"><button type="button" className="optimization-run-button" disabled={locked} onClick={start}>Iniciar simulación</button><span>{locked ? "Reinicia para cambiar los datos." : "Revisa las cantidades y supuestos antes de iniciar."}</span></div>}
+    {!imported && (
+      <div className="factory-material-warning" role="status" style={{ marginTop: 10 }}>
+        <strong>Asignación automática de rutas</strong>
+        <p>El Excel no incluye hojas de simulación; se propuso la asignación etapa ↔ máquina por orden. Revísala en Configurar manualmente.</p>
+      </div>
+    )}
+    <div className="factory-sim-start">
+      <button type="button" className="optimization-run-button" disabled={locked || included.length === 0} onClick={start}>Iniciar simulación</button>
+      <span>{locked ? "Reinicia para cambiar los datos." : included.length === 0 ? "El plan no produce en este periodo; elige otro." : "Revisa las cantidades y supuestos antes de iniciar."}</span>
+    </div>
     <details className="factory-sim-advanced" open={expanded} onToggle={(event) => setExpanded(event.currentTarget.open)}><summary>{imported ? "Revisar productos y rutas" : "Configurar manualmente"}</summary>
     <div className="factory-controls"><label>Producto a configurar<select value={selected} onChange={(e) => onSelected(e.target.value)}>{products.map((p) => <option key={p.product_code} value={p.product_code}>{p.product_code}</option>)}</select></label><label>{imported ? "Traslado de entrada y por defecto" : "Traslado entre máquinas"} (tiempo simulado)<input type="number" min="0.000001" step="any" value={transport} disabled={locked} onChange={(e) => setTransport(e.target.value)} /></label></div>
     {product && draft && <><label className="factory-sim-include"><input type="checkbox" checked={draft.included} disabled={locked} onChange={(e) => update({ included: e.target.checked })} /> Incluir producto {product.product_code}</label>
@@ -78,7 +90,6 @@ export function SimulationSetup({ products, imported, selected, onSelected, lock
     </>}
     <p className="factory-sim-explainer">Las cantidades deben coincidir con el plan elegido para poder verificar la simulación. Las asignaciones de máquinas son propuestas del Excel. El tamaño de los lotes y sus llegadas se calculan para construir una secuencia verificable; no son registros reales. El tiempo de cada operación usa el tiempo del catálogo multiplicado por la cantidad del lote. Las máquinas atienden un lote a la vez, en orden de llegada. {imported ? "Se usan los traslados por tramo importados; si cambias una máquina, los tramos afectados usan el traslado general." : ""}</p>
     {materialNeeds.length > 0 && <div className="factory-materials"><h3>Disponibilidad de material</h3><p>Por defecto se supone material suficiente para representar el plan del módulo 05. El modelo no calcula compras ni valida existencias de materia prima.</p><label className="factory-material-toggle"><input type="checkbox" checked={limitMaterials} disabled={locked} onChange={(e) => setLimitMaterials(e.target.checked)} /> Limitar material con los datos de simulación del Excel</label>{limitMaterials && <p>Estos datos pueden ser ilustrativos. Cambiarlos solo afecta esta simulación.</p>}{limitMaterials && materialNeeds.map((m) => <label key={m.code}>{m.code} · {m.unit}<input type="number" min="0" step="any" value={materialStock[m.code]} disabled={locked} onChange={(e) => setMaterialStock((current) => ({ ...current, [m.code]: e.target.value }))} /><small>Necesario para las cantidades seleccionadas: {m.needed.toLocaleString("es-PE", { maximumFractionDigits: 2 })}</small></label>)}</div>}
-    {!imported && <button type="button" className="optimization-run-button" disabled={locked} onClick={start}>Iniciar simulación manual</button>}
     </details>
     {error && <p className="factory-sim-error" role="alert">{error}</p>}
   </section>;

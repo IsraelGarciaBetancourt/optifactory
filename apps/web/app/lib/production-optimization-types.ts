@@ -1,5 +1,22 @@
 export type OptimizationNumeric = number | string;
 
+export type ObjectiveMode = "maximize_margin";
+export type MaintenanceMode = "none" | "corrective" | "preventive" | "predictive";
+
+export type OptimizationRunCreatePayload = {
+  scenario: number;
+  contract_code: string;
+  flexibility: OptimizationNumeric;
+  objective_mode?: ObjectiveMode;
+  enforce_min_lot?: boolean;
+  min_lot_multiplier?: OptimizationNumeric;
+  maintenance_mode?: MaintenanceMode;
+  downtime_pct?: OptimizationNumeric;
+  maintenance_cost_per_machine?: OptimizationNumeric;
+  changeover_time_per_lot?: OptimizationNumeric;
+  setup_cost_per_lot?: OptimizationNumeric;
+};
+
 export type OptimizationRunSummary = {
   id: string;
   dataset_id: string;

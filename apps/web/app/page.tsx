@@ -17,6 +17,8 @@ import { ProductsMachineryModule } from "./components/ProductsMachineryModule";
 import { FactoryVisualizationModule } from "./components/FactoryVisualizationModule";
 import { ScenarioReportsModule } from "./components/ScenarioReportsModule";
 import { ProductionOptimizationModule } from "./components/ProductionOptimizationModule";
+import { BeforeAfterStochasticModule } from "./components/BeforeAfterStochasticModule";
+import { CuyAssistantWidget } from "./components/CuyAssistantWidget";
 import { LoginPage } from "./components/LoginPage";
 import { useAuth } from "./lib/auth-context";
 import { modules } from "./lib/modules";
@@ -138,8 +140,9 @@ export default function Home() {
 
       <main id="module-content" className="dashboard-content" tabIndex={-1}>
         {units && active.id !== "settings" && <p className="project-units-indicator">Unidades del proyecto: USD · tiempo: {timeLabels[units.time_unit] ?? "Sin confirmar"} · cantidad: {quantityLabels[units.quantity_unit] ?? "Sin confirmar"}. Cada plan conserva las unidades con las que se calculó.</p>}
-        {active.id === "settings" ? <SettingsModule onSaved={setUnits} /> : active.id === "context" ? <ContextModule onNavigate={selectModule} /> : active.id === "model" ? <ModelModule /> : active.id === "etl" ? <EtlModule /> : active.id === "products" ? <ProductsMachineryModule /> : active.id === "demand" ? <DemandSalesModule /> : active.id === "costs" ? <EconomicAnalysisModule /> : active.id === "optimization" ? <ProductionOptimizationModule /> : active.id === "planning" ? <MachineryPlanningModule /> : active.id === "inventory" ? <InventoryModule /> : active.id === "simulation" ? <FactoryVisualizationModule /> : active.id === "scenarios" ? <ScenarioReportsModule key="scenarios" mode="scenarios" /> : active.id === "reports" ? <ScenarioReportsModule key="reports" mode="reports" /> : <ModulePlaceholder module={active} />}
+        {active.id === "settings" ? <SettingsModule onSaved={setUnits} /> : active.id === "context" ? <ContextModule onNavigate={selectModule} /> : active.id === "model" ? <ModelModule /> : active.id === "etl" ? <EtlModule /> : active.id === "products" ? <ProductsMachineryModule /> : active.id === "demand" ? <DemandSalesModule /> : active.id === "costs" ? <EconomicAnalysisModule /> : active.id === "optimization" ? <ProductionOptimizationModule onNavigate={selectModule} /> : active.id === "before-after" ? <BeforeAfterStochasticModule onNavigate={selectModule} /> : active.id === "planning" ? <MachineryPlanningModule /> : active.id === "inventory" ? <InventoryModule /> : active.id === "simulation" ? <FactoryVisualizationModule /> : active.id === "scenarios" ? <ScenarioReportsModule key="scenarios" mode="scenarios" /> : active.id === "reports" ? <ScenarioReportsModule key="reports" mode="reports" /> : <ModulePlaceholder module={active} />}
       </main>
     </section>
+    <CuyAssistantWidget activeModule={active.id} />
   </div></ModuleNavigationContext.Provider>;
 }

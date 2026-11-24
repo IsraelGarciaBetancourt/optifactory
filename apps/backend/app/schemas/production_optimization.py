@@ -1,6 +1,6 @@
 from datetime import datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -40,6 +40,16 @@ class OptimizationRunCreateRequest(BaseModel):
     scenario: int = Field(ge=1)
     contract_code: str = Field(min_length=1, max_length=64)
     flexibility: Decimal = Field(ge=0, le=1)
+    objective_mode: str = "maximize_margin"
+    enforce_min_lot: bool = True
+    min_lot_multiplier: Decimal = Field(default=Decimal("1"), ge=0, le=5)
+    maintenance_mode: Literal["none", "corrective", "preventive", "predictive"] = "none"
+    downtime_pct: Decimal = Field(default=Decimal("0"), ge=0, le=60)
+    maintenance_cost_per_machine: Decimal = Field(default=Decimal("0"), ge=0, le=1000000)
+    changeover_time_per_lot: Decimal = Field(default=Decimal("0"), ge=0, le=100000)
+    setup_cost_per_lot: Decimal = Field(default=Decimal("0"), ge=0, le=1000000)
+    stockout_penalty: Decimal = Field(default=Decimal("0"), ge=0, le=10000)
+    min_optional_service_pct: Decimal = Field(default=Decimal("0"), ge=0, le=100)
 
 
 class OptimizationExperimentRequest(BaseModel):

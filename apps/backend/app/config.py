@@ -9,10 +9,14 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://cable_io:change_me_local@localhost:5432/cable_io"
     celery_broker_url: str = "redis://localhost:6379/0"
     celery_result_backend: str = "redis://localhost:6379/1"
+    celery_task_always_eager: bool = False
     cors_origins: str = "http://localhost:3000"
     import_storage_dir: Path = Path("var/imports")
     max_upload_bytes: int = 314_572_800
     import_batch_size: int = 5_000
+
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-2.5-flash"
 
     openrouter_api_key: str = ""
     openrouter_model: str = "~openai/gpt-luna-latest"

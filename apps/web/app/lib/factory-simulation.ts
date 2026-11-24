@@ -1,16 +1,114 @@
-/** Simulación determinista de lotes con colas FIFO y capacidad de una operación por máquina. */
+import {
+  CHANGEOVER_TIME_IMPROVED,
+  CHANGEOVER_TIME_PRESENT,
+  MAINTENANCE_PROFILES,
+  SETUP_COST_PER_LOT,
+} from "./operational-assumptions.ts";
+
+/** Simulación determinista de lotes con colas FIFO, cambios de formato (changeover) y mantenimiento/durabilidad. */
 export type SimulationOperation = { stage: number; machine: string; timePerUnit: number; transferTime?: number };
 export type SimulationProduct = { code: string; quantity: number; batchSize: number; arrivalInterval: number; firstArrival?: number; operations: SimulationOperation[]; materials?: Array<{ material: string; perUnit: number }> };
-export type SimulationConfig = { products: SimulationProduct[]; transportTime: number; maxLots?: number; materials?: Array<{ code: string; stock: number; unit: string }> };
+export type MaintenanceProfile = {
+  mode: "none" | "corrective" | "preventive" | "predictive";
+  breakdownInterval?: number;
+  repairDuration?: number;
+  repairCost?: number;
+  preventiveCost?: number;
+};
+export type SimulationConfig = {
+  products: SimulationProduct[];
+  transportTime: number;
+  maxLots?: number;
+  materials?: Array<{ code: string; stock: number; unit: string }>;
+  changeoverTime?: number;
+  maintenanceProfile?: MaintenanceProfile;
+};
 export type LotState = {
   id: number; product: string; quantity: number; stage: number;
   status: "waiting" | "processing" | "transport" | "waiting_material";
   machine: string; from?: string; startedAt: number; endsAt: number;
 };
-export type MachineState = { code: string; processing: LotState | null; queue: LotState[]; completed: number };
-export type SimulationSnapshot = { time: number; machines: Record<string, MachineState>; lots: LotState[]; materials: Record<string, number>; arrived: number; finished: number; finishedQuantity: number; complete: boolean; blocked: boolean };
+export type MachineState = {
+  code: string;
+  processing: LotState | null;
+  queue: LotState[];
+  completed: number;
+  lastProduct?: string;
+  changeoverCount: number;
+  totalChangeoverTime: number;
+  breakdowns: number;
+  downtimeTotal: number;
+  durabilityPct: number;
+  state: "idle" | "processing" | "changeover" | "breakdown";
+};
+export type SimulationSnapshot = {
+  time: number;
+  machines: Record<string, MachineState>;
+  lots: LotState[];
+  materials: Record<string, number>;
+  arrived: number;
+  finished: number;
+  finishedQuantity: number;
+  complete: boolean;
+  blocked: boolean;
+  totalChangeovers: number;
+  totalChangeoverTime: number;
+  totalBreakdowns: number;
+  totalDowntime: number;
+  maintenanceCost: number;
+  avgDurabilityPct: number;
+};
 export type TransferEvent = { id: number; product: string; from: string; machine: string; startedAt: number };
-type Event = { time: number; seq: number; type: "arrival" | "finish" | "transfer"; product?: number; lot?: LotState };
+export type SimulationInterval = {
+  machine: string;
+  kind: "processing" | "changeover" | "breakdown";
+  start: number;
+  end: number;
+  product?: string;
+  lotId?: number;
+};
+export type MachineSimulationKpi = {
+  machine: string;
+  processingTime: number;
+  changeoverTime: number;
+  breakdownTime: number;
+  utilization: number;
+  availability: number;
+};
+export type SimulationKpiReport = {
+  perMachine: MachineSimulationKpi[];
+  bottleneck: MachineSimulationKpi | null;
+  throughput: number;
+  avgLeadTime: number;
+};
+type Event = {
+  time: number;
+  seq: number;
+  type: "arrival" | "finish" | "transfer" | "changeover_done" | "repair_done";
+  product?: number;
+  lot?: LotState;
+  machineCode?: string;
+};
+
+/**
+ * Empareja automáticamente etapas ordenadas por sequence_order con máquinas factibles ordenadas numéricamente,
+ * solo cuando ambos conteos coinciden 1:1 (caso Data_Short.xlsx sin hojas Sim_*).
+ */
+export function proposeStageAssignments(
+  route: Array<{ stage: number; sequence_order: number }>,
+  machines: Array<{ machine_code: string; production_time: number | string | null }>,
+): Record<string, string> {
+  const orderedStages = [...route].sort((a, b) => (a.sequence_order - b.sequence_order) || (a.stage - b.stage));
+  const feasibleMachines = machines
+    .filter((m) => m.production_time !== null && Number(m.production_time) > 0)
+    .sort((a, b) => a.machine_code.localeCompare(b.machine_code, undefined, { numeric: true }));
+  if (!orderedStages.length || orderedStages.length !== feasibleMachines.length) {
+    return {};
+  }
+  return Object.fromEntries(
+    orderedStages.map((stage, index) => [`${stage.sequence_order}:${stage.stage}`, feasibleMachines[index].machine_code]),
+  );
+}
 
 /** Genera una propuesta de lotes y llegadas a partir de la carga del plan. */
 export function buildPlanSchedule(config: SimulationConfig): SimulationConfig {
@@ -67,6 +165,7 @@ export function fitInitialBatchSizes(items: Array<{ quantity: number; batchSize:
 export function validateSimulation(config: SimulationConfig): string | null {
   if (!config.products.length) return "Selecciona al menos un producto.";
   if (!Number.isFinite(config.transportTime) || config.transportTime <= 0) return "El tiempo de traslado debe ser mayor que cero.";
+  if (config.changeoverTime !== undefined && (!Number.isFinite(config.changeoverTime) || config.changeoverTime < 0)) return "El tiempo de cambio debe ser mayor o igual a cero.";
   if (config.maxLots !== undefined && (!Number.isInteger(config.maxLots) || config.maxLots < 1 || config.maxLots > 500)) return "El límite de lotes debe estar entre 1 y 500.";
   const materials = new Set<string>();
   for (const material of config.materials ?? []) {
@@ -102,28 +201,78 @@ export class FactorySimulation {
   private lots = new Map<number, LotState>();
   private materials: Record<string, number> = {};
   private introduced: number[];
+  private totalChangeovers = 0;
+  private totalChangeoverTime = 0;
+  private totalBreakdowns = 0;
+  private totalDowntime = 0;
+  private maintenanceCost = 0;
+  private machineWorkAccum: Record<string, number> = {};
+  private machineNextBreakdownAt: Record<string, number> = {};
+  private timeline: SimulationInterval[] = [];
+  private lotEnteredAt: Record<number, number> = {};
+  private leadTimes: number[] = [];
 
   constructor(config: SimulationConfig) {
     const error = validateSimulation(config);
     if (error) throw new Error(error);
     this.config = config;
+    const mp = config.maintenanceProfile;
+    this.maintenanceCost = mp && mp.mode !== "none" ? (mp.preventiveCost ?? 0) : 0;
     for (const material of config.materials ?? []) this.materials[material.code] = material.stock;
     this.introduced = config.products.map(() => 0);
     config.products.forEach((product, index) => {
-      product.operations.forEach((op) => { this.machines[op.machine] ??= { code: op.machine, processing: null, queue: [], completed: 0 }; });
+      product.operations.forEach((op) => {
+        if (!this.machines[op.machine]) {
+          this.machines[op.machine] = {
+            code: op.machine,
+            processing: null,
+            queue: [],
+            completed: 0,
+            lastProduct: undefined,
+            changeoverCount: 0,
+            totalChangeoverTime: 0,
+            breakdowns: 0,
+            downtimeTotal: 0,
+            durabilityPct: 100,
+            state: "idle",
+          };
+          this.machineWorkAccum[op.machine] = 0;
+          if (mp && mp.mode !== "none" && mp.breakdownInterval && mp.breakdownInterval > 0) {
+            this.machineNextBreakdownAt[op.machine] = mp.breakdownInterval;
+          }
+        }
+      });
       this.schedule({ time: product.firstArrival ?? 0, type: "arrival", product: index });
     });
     this.advance(0);
   }
   drainTransfers(): TransferEvent[] { return this.visualTransfers.splice(0); }
+  getTimeline(): SimulationInterval[] { return this.timeline.map((item) => ({ ...item })); }
+  getLeadTimes(): number[] { return [...this.leadTimes]; }
   private schedule(event: Omit<Event, "seq">) { this.events.push({ ...event, seq: this.seq++ }); }
   private startNext(machine: MachineState, at: number) {
-    if (machine.processing || !machine.queue.length) return;
+    if (machine.processing || !machine.queue.length || machine.state === "breakdown" || machine.state === "changeover") return;
+    const nextLot = machine.queue[0];
+    const coTime = this.config.changeoverTime ?? 0;
+    if (coTime > 0 && machine.lastProduct !== undefined && machine.lastProduct !== nextLot.product) {
+      machine.state = "changeover";
+      machine.changeoverCount++;
+      machine.totalChangeoverTime += coTime;
+      this.totalChangeovers++;
+      this.totalChangeoverTime += coTime;
+      machine.lastProduct = nextLot.product;
+      this.timeline.push({ machine: machine.code, kind: "changeover", start: at, end: at + coTime, product: nextLot.product });
+      this.schedule({ time: at + coTime, type: "changeover_done", machineCode: machine.code });
+      return;
+    }
     const lot = machine.queue.shift()!;
     const product = this.config.products.find((p) => p.code === lot.product)!;
     const duration = product.operations[lot.stage].timePerUnit * lot.quantity;
     lot.status = "processing"; lot.startedAt = at; lot.endsAt = at + duration;
     machine.processing = lot;
+    machine.state = "processing";
+    machine.lastProduct = lot.product;
+    this.timeline.push({ machine: machine.code, kind: "processing", start: at, end: lot.endsAt, product: lot.product, lotId: lot.id });
     this.schedule({ time: lot.endsAt, type: "finish", lot });
   }
   private enqueue(lot: LotState, machineCode: string, at: number) {
@@ -151,7 +300,9 @@ export class FactorySimulation {
           return available + Math.max(available, required) * Number.EPSILON * 8 >= required;
         });
         const lot: LotState = { id: ++this.nextLot, product: product.code, quantity, stage: 0, status: enough ? "transport" : "waiting_material", from: "__entrada__", machine: product.operations[0].machine, startedAt: event.time, endsAt: event.time + this.config.transportTime };
-        this.lots.set(lot.id, lot); this.arrived++;
+        this.lots.set(lot.id, lot);
+        this.lotEnteredAt[lot.id] = event.time;
+        this.arrived++;
         if (enough) {
           for (const material of product.materials ?? []) this.materials[material.material] = Math.max(0, this.materials[material.material] - quantity * material.perUnit);
           this.visualTransfers.push({ id: lot.id, product: lot.product, from: "__entrada__", machine: lot.machine, startedAt: lot.startedAt });
@@ -161,29 +312,279 @@ export class FactorySimulation {
         if (product.quantity - this.introduced[index] > roundingTolerance) this.schedule({ type: "arrival", product: index, time: event.time + product.arrivalInterval });
       } else if (event.type === "finish") {
         const lot = event.lot!; const machine = this.machines[lot.machine];
-        machine.processing = null; machine.completed++;
+        const procDuration = Math.max(0, lot.endsAt - lot.startedAt);
+        machine.processing = null; machine.completed++; machine.state = "idle";
         const product = this.config.products.find((p) => p.code === lot.product)!;
         const from = lot.machine; lot.stage++;
         if (lot.stage === product.operations.length) {
           this.lots.delete(lot.id); this.finished++; this.finishedQuantity += lot.quantity;
+          const entered = this.lotEnteredAt[lot.id];
+          if (entered !== undefined) this.leadTimes.push(Math.max(0, event.time - entered));
         } else {
           lot.status = "transport"; lot.from = from; lot.machine = product.operations[lot.stage].machine;
           lot.startedAt = event.time; lot.endsAt = event.time + (product.operations[lot.stage - 1].transferTime ?? this.config.transportTime);
           this.visualTransfers.push({ id: lot.id, product: lot.product, from, machine: lot.machine, startedAt: lot.startedAt });
           this.schedule({ type: "transfer", lot, time: lot.endsAt });
         }
+
+        const mp = this.config.maintenanceProfile;
+        if (mp && mp.mode !== "none" && mp.breakdownInterval && mp.breakdownInterval > 0) {
+          this.machineWorkAccum[machine.code] = (this.machineWorkAccum[machine.code] ?? 0) + procDuration;
+          const decayFactor = mp.mode === "corrective" ? 1.0 : mp.mode === "preventive" ? 0.55 : 0.40;
+          const wearDelta = (procDuration / (mp.breakdownInterval * 2.4)) * 20 * decayFactor;
+          machine.durabilityPct = Math.max(5, Number((machine.durabilityPct - wearDelta).toFixed(2)));
+          const nextBrk = this.machineNextBreakdownAt[machine.code];
+          if (nextBrk !== undefined && this.machineWorkAccum[machine.code] >= nextBrk) {
+            const repairDur = mp.repairDuration ?? 1;
+            machine.state = "breakdown";
+            machine.breakdowns++;
+            machine.downtimeTotal += repairDur;
+            this.totalBreakdowns++;
+            this.totalDowntime += repairDur;
+            this.maintenanceCost += mp.repairCost ?? 0;
+            this.machineNextBreakdownAt[machine.code] = nextBrk + mp.breakdownInterval;
+            this.timeline.push({ machine: machine.code, kind: "breakdown", start: event.time, end: event.time + repairDur });
+            this.schedule({ type: "repair_done", machineCode: machine.code, time: event.time + repairDur });
+            continue;
+          }
+        }
+        this.startNext(machine, event.time);
+      } else if (event.type === "changeover_done") {
+        const machine = this.machines[event.machineCode!];
+        machine.state = "idle";
+        this.startNext(machine, event.time);
+      } else if (event.type === "repair_done") {
+        const machine = this.machines[event.machineCode!];
+        machine.state = "idle";
         this.startNext(machine, event.time);
       } else {
         this.enqueue(event.lot!, event.lot!.machine, event.time);
       }
     }
-    // Once complete, keep the clock at the time of the last event.
     if (this.events.length) this.time = target;
     return this.snapshot();
   }
   snapshot(): SimulationSnapshot {
     const copy = (lot: LotState): LotState => ({ ...lot });
-    return { time: this.time, arrived: this.arrived, finished: this.finished, finishedQuantity: this.finishedQuantity, materials: { ...this.materials }, complete: this.events.length === 0 && this.lots.size === 0, blocked: this.events.length === 0 && this.lots.size > 0,
-      lots: Array.from(this.lots.values(), copy), machines: Object.fromEntries(Object.entries(this.machines).map(([code, machine]) => [code, { ...machine, processing: machine.processing ? copy(machine.processing) : null, queue: machine.queue.map(copy) }])) };
+    const machineEntries = Object.entries(this.machines);
+    const avgDur = machineEntries.length
+      ? machineEntries.reduce((sum, [, m]) => sum + m.durabilityPct, 0) / machineEntries.length
+      : 100;
+    return {
+      time: this.time,
+      arrived: this.arrived,
+      finished: this.finished,
+      finishedQuantity: this.finishedQuantity,
+      materials: { ...this.materials },
+      complete: this.events.length === 0 && this.lots.size === 0,
+      blocked: this.events.length === 0 && this.lots.size > 0,
+      lots: Array.from(this.lots.values(), copy),
+      machines: Object.fromEntries(machineEntries.map(([code, machine]) => [
+        code,
+        { ...machine, processing: machine.processing ? copy(machine.processing) : null, queue: machine.queue.map(copy) },
+      ])),
+      totalChangeovers: this.totalChangeovers,
+      totalChangeoverTime: this.totalChangeoverTime,
+      totalBreakdowns: this.totalBreakdowns,
+      totalDowntime: this.totalDowntime,
+      maintenanceCost: this.maintenanceCost,
+      avgDurabilityPct: Number(avgDur.toFixed(2)),
+    };
   }
+}
+
+export function computeSimulationKpis(
+  timeline: SimulationInterval[],
+  leadTimes: number[],
+  time: number,
+  finishedQuantity: number,
+): SimulationKpiReport {
+  const denom = time > 1e-9 ? time : 1;
+  const stats = new Map<string, { proc: number; co: number; brk: number }>();
+  for (const item of timeline) {
+    const row = stats.get(item.machine) ?? { proc: 0, co: 0, brk: 0 };
+    const clippedStart = Math.max(0, Math.min(item.start, time));
+    const clippedEnd = Math.max(clippedStart, Math.min(item.end, time));
+    const dur = Math.max(0, clippedEnd - clippedStart);
+    if (item.kind === "processing") row.proc += dur;
+    else if (item.kind === "changeover") row.co += dur;
+    else row.brk += dur;
+    stats.set(item.machine, row);
+  }
+  const perMachine: MachineSimulationKpi[] = [...stats.entries()]
+    .sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }))
+    .map(([machine, row]) => {
+      const busy = Math.min(time, row.proc + row.co);
+      const util = time > 1e-9 ? Math.max(0, Math.min(1, busy / denom)) : 0;
+      const avail = time > 1e-9 ? Math.max(0, Math.min(1, 1 - row.brk / denom)) : 1;
+      return {
+        machine,
+        processingTime: Number(row.proc.toFixed(2)),
+        changeoverTime: Number(row.co.toFixed(2)),
+        breakdownTime: Number(row.brk.toFixed(2)),
+        utilization: Number(util.toFixed(4)),
+        availability: Number(avail.toFixed(4)),
+      };
+    });
+  const bottleneck = perMachine.length
+    ? [...perMachine].sort((a, b) => (b.utilization - a.utilization) || (b.processingTime - a.processingTime))[0]
+    : null;
+  const avgLeadTime = leadTimes.length
+    ? Number((leadTimes.reduce((s, v) => s + v, 0) / leadTimes.length).toFixed(2))
+    : 0;
+  const throughput = time > 1e-9 ? Number((finishedQuantity / time).toFixed(4)) : 0;
+  return { perMachine, bottleneck, throughput, avgLeadTime };
+}
+
+export type PresentVsOptimizedSimulationReport = {
+  horizonUsed: number;
+  presentConfig: SimulationConfig;
+  optimizedConfig: SimulationConfig;
+  presentTimeline: SimulationInterval[];
+  optimizedTimeline: SimulationInterval[];
+  presentKpis: SimulationKpiReport;
+  optimizedKpis: SimulationKpiReport;
+  present: {
+    makespan: number;
+    exceedsHorizonPct: number;
+    breakdowns: number;
+    downtime: number;
+    changeovers: number;
+    changeoverTime: number;
+    avgDurabilityPct: number;
+    maintenanceCost: number;
+    estimatedOperationalCost: number;
+  };
+  optimized: {
+    makespan: number;
+    exceedsHorizonPct: number;
+    breakdowns: number;
+    downtime: number;
+    changeovers: number;
+    changeoverTime: number;
+    avgDurabilityPct: number;
+    maintenanceCost: number;
+    estimatedOperationalCost: number;
+  };
+  savings: {
+    timeSaved: number;
+    timeSavedPct: number;
+    breakdownsAvoided: number;
+    durabilityGainPct: number;
+    costSaved: number;
+    costSavedPct: number;
+  };
+};
+
+/**
+ * Compara la ejecución de eventos discretos en modo Antes (Presente correctivo + changeover presente)
+ * frente a Ahora (Predictivo + changeover SMED), usando la fuente única de supuestos.
+ */
+export function comparePresentVsOptimizedSimulation(
+  baseConfig: SimulationConfig,
+  horizon?: number,
+): PresentVsOptimizedSimulationReport {
+  const uniqueMachines = new Set<string>();
+  const machineLoads = new Map<string, number>();
+  let totalWork = 0;
+  for (const product of baseConfig.products) {
+    for (const op of product.operations) {
+      uniqueMachines.add(op.machine);
+      const load = product.quantity * op.timePerUnit;
+      totalWork += load;
+      machineLoads.set(op.machine, (machineLoads.get(op.machine) ?? 0) + load);
+    }
+  }
+  const numMachines = Math.max(1, uniqueMachines.size);
+  const maxMachineLoad = Math.max(baseConfig.transportTime * 2, ...machineLoads.values(), 1);
+  const H = horizon !== undefined && Number.isFinite(horizon) && horizon > 0 ? horizon : maxMachineLoad;
+
+  const corrProfile = MAINTENANCE_PROFILES.corrective;
+  const predProfile = MAINTENANCE_PROFILES.predictive;
+
+  const corrInterval = Math.max(1, Number((H * corrProfile.mtbf_fraction).toFixed(3)));
+  const corrRepair = Math.max(0.5, Number((corrInterval * (corrProfile.downtime_pct / (100 - corrProfile.downtime_pct))).toFixed(3)));
+
+  const predInterval = Math.max(1, Number((H * predProfile.mtbf_fraction).toFixed(3)));
+  const predRepair = Math.max(0.2, Number((predInterval * (predProfile.downtime_pct / (100 - predProfile.downtime_pct))).toFixed(3)));
+
+  const presentConfig: SimulationConfig = {
+    ...baseConfig,
+    changeoverTime: CHANGEOVER_TIME_PRESENT,
+    maintenanceProfile: {
+      mode: "corrective",
+      breakdownInterval: corrInterval,
+      repairDuration: corrRepair,
+      repairCost: corrProfile.repair_cost_per_failure,
+      preventiveCost: 0,
+    },
+  };
+
+  const optimizedConfig: SimulationConfig = {
+    ...baseConfig,
+    changeoverTime: CHANGEOVER_TIME_IMPROVED,
+    maintenanceProfile: {
+      mode: "predictive",
+      breakdownInterval: predInterval,
+      repairDuration: predRepair,
+      repairCost: predProfile.repair_cost_per_failure,
+      preventiveCost: numMachines * predProfile.cost_per_machine,
+    },
+  };
+
+  const pSim = new FactorySimulation(presentConfig);
+  const oSim = new FactorySimulation(optimizedConfig);
+  const maxAdvance = Math.max(1e9, H * 50 + CHANGEOVER_TIME_PRESENT * 100);
+  const pSnap = pSim.advance(maxAdvance);
+  const oSnap = oSim.advance(maxAdvance);
+
+  const pCost = Number((pSnap.maintenanceCost + pSnap.totalChangeovers * SETUP_COST_PER_LOT).toFixed(2));
+  const oCost = Number((oSnap.maintenanceCost + oSnap.totalChangeovers * SETUP_COST_PER_LOT).toFixed(2));
+  const timeSaved = Math.max(0, pSnap.time - oSnap.time);
+  const costSaved = pCost - oCost;
+
+  const presentTimeline = pSim.getTimeline();
+  const optimizedTimeline = oSim.getTimeline();
+  const presentKpis = computeSimulationKpis(presentTimeline, pSim.getLeadTimes(), pSnap.time, pSnap.finishedQuantity);
+  const optimizedKpis = computeSimulationKpis(optimizedTimeline, oSim.getLeadTimes(), oSnap.time, oSnap.finishedQuantity);
+
+  return {
+    horizonUsed: H,
+    presentConfig,
+    optimizedConfig,
+    presentTimeline,
+    optimizedTimeline,
+    presentKpis,
+    optimizedKpis,
+    present: {
+      makespan: Number(pSnap.time.toFixed(2)),
+      exceedsHorizonPct: H > 0 ? Number((Math.max(0, (pSnap.time - H) / H * 100)).toFixed(2)) : 0,
+      breakdowns: pSnap.totalBreakdowns,
+      downtime: Number(pSnap.totalDowntime.toFixed(2)),
+      changeovers: pSnap.totalChangeovers,
+      changeoverTime: Number(pSnap.totalChangeoverTime.toFixed(2)),
+      avgDurabilityPct: pSnap.avgDurabilityPct,
+      maintenanceCost: Number(pSnap.maintenanceCost.toFixed(2)),
+      estimatedOperationalCost: pCost,
+    },
+    optimized: {
+      makespan: Number(oSnap.time.toFixed(2)),
+      exceedsHorizonPct: H > 0 ? Number((Math.max(0, (oSnap.time - H) / H * 100)).toFixed(2)) : 0,
+      breakdowns: oSnap.totalBreakdowns,
+      downtime: Number(oSnap.totalDowntime.toFixed(2)),
+      changeovers: oSnap.totalChangeovers,
+      changeoverTime: Number(oSnap.totalChangeoverTime.toFixed(2)),
+      avgDurabilityPct: oSnap.avgDurabilityPct,
+      maintenanceCost: Number(oSnap.maintenanceCost.toFixed(2)),
+      estimatedOperationalCost: oCost,
+    },
+    savings: {
+      timeSaved: Number(timeSaved.toFixed(2)),
+      timeSavedPct: pSnap.time > 0 ? Number((timeSaved / pSnap.time * 100).toFixed(2)) : 0,
+      breakdownsAvoided: Math.max(0, pSnap.totalBreakdowns - oSnap.totalBreakdowns),
+      durabilityGainPct: Number((oSnap.avgDurabilityPct - pSnap.avgDurabilityPct).toFixed(2)),
+      costSaved: Number(costSaved.toFixed(2)),
+      costSavedPct: pCost > 0 ? Number((costSaved / pCost * 100).toFixed(2)) : 0,
+    },
+  };
 }

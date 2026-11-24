@@ -120,3 +120,76 @@ test("conserva traslados aunque ocurran entre actualizaciones de pantalla", () =
   assert.equal(movements[0].machine, "M2");
   assert.deepEqual(sim.drainTransfers(), []);
 });
+
+test("simula cambios de formato, fallas de mantenimiento, durabilidad y comparativo Antes vs Ahora", async () => {
+  const { comparePresentVsOptimizedSimulation } = await import("../app/lib/factory-simulation.ts");
+  const baseWithChangeover = {
+    transportTime: 1,
+    changeoverTime: 2,
+    maintenanceProfile: { mode: "corrective", breakdownInterval: 3, repairDuration: 2, repairCost: 500, preventiveCost: 0 },
+    products: [
+      { code: "A", quantity: 2, batchSize: 1, arrivalInterval: 1, operations: [{ stage: 1, machine: "M1", timePerUnit: 2 }] },
+      { code: "B", quantity: 2, batchSize: 1, arrivalInterval: 1, operations: [{ stage: 1, machine: "M1", timePerUnit: 2 }] },
+    ],
+  };
+  const partial = new FactorySimulation(baseWithChangeover);
+  for (let i = 0; i < 120; i++) partial.advance(0.25);
+  const single = new FactorySimulation(baseWithChangeover).advance(30);
+  assert.deepEqual(partial.snapshot(), single);
+  assert.equal(single.complete, true);
+  assert.ok(single.totalChangeovers >= 1);
+  assert.ok(single.totalChangeoverTime >= 2);
+  assert.ok(single.totalBreakdowns >= 1);
+  assert.ok(single.totalDowntime >= 2);
+  assert.ok(single.avgDurabilityPct < 100);
+
+  const report = comparePresentVsOptimizedSimulation(config);
+  assert.ok(report.present.makespan >= report.optimized.makespan);
+  assert.ok(report.present.breakdowns >= report.optimized.breakdowns);
+  assert.ok(report.optimized.avgDurabilityPct >= report.present.avgDurabilityPct);
+});
+
+test("proposeStageAssignments empareja cuando coinciden conteos y vacía si difieren", async () => {
+  const { proposeStageAssignments } = await import("../app/lib/factory-simulation.ts");
+  const route = [
+    { stage: 1, sequence_order: 1 },
+    { stage: 5, sequence_order: 2 },
+  ];
+  const sameCount = [
+    { machine_code: "527", production_time: 2 },
+    { machine_code: "316", production_time: 4 },
+    { machine_code: "999", production_time: 0 },
+  ];
+  assert.deepEqual(proposeStageAssignments(route, sameCount), {
+    "1:1": "316",
+    "2:5": "527",
+  });
+  const mismatched = [{ machine_code: "316", production_time: 4 }];
+  assert.deepEqual(proposeStageAssignments(route, mismatched), {});
+});
+
+test("timeline sin solapamientos por máquina, suma exacta y KPIs en [0, 1]", async () => {
+  const { computeSimulationKpis } = await import("../app/lib/factory-simulation.ts");
+  const sim = new FactorySimulation({
+    transportTime: 1,
+    changeoverTime: 2,
+    maintenanceProfile: { mode: "corrective", breakdownInterval: 5, repairDuration: 2, repairCost: 680, preventiveCost: 0 },
+    products: [
+      { code: "A", quantity: 2, batchSize: 1, arrivalInterval: 1, operations: [{ stage: 1, machine: "M1", timePerUnit: 3 }] },
+      { code: "B", quantity: 2, batchSize: 1, arrivalInterval: 1, operations: [{ stage: 1, machine: "M1", timePerUnit: 4 }] },
+    ],
+  });
+  const snap = sim.advance(200);
+  assert.equal(snap.complete, true);
+  const timeline = sim.getTimeline().filter((item) => item.machine === "M1").sort((a, b) => a.start - b.start);
+  for (let i = 1; i < timeline.length; i++) {
+    assert.ok(timeline[i].start + 1e-9 >= timeline[i - 1].end, `Solapamiento en M1: ${timeline[i - 1].end} > ${timeline[i].start}`);
+  }
+  const procSum = timeline.filter((i) => i.kind === "processing").reduce((s, i) => s + (i.end - i.start), 0);
+  assert.equal(procSum, 2 * 3 + 2 * 4);
+
+  const kpis = computeSimulationKpis(timeline, sim.getLeadTimes(), snap.time, snap.finishedQuantity);
+  assert.equal(kpis.perMachine.length, 1);
+  assert.ok(kpis.perMachine[0].utilization >= 0 && kpis.perMachine[0].utilization <= 1);
+  assert.ok(kpis.perMachine[0].availability >= 0 && kpis.perMachine[0].availability <= 1);
+});

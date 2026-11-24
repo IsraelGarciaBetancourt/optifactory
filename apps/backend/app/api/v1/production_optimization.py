@@ -1,3 +1,4 @@
+from decimal import Decimal
 from uuid import UUID
 from io import BytesIO
 import json
@@ -7,12 +8,13 @@ from urllib.request import Request, urlopen
 from pydantic import BaseModel, Field
 from typing import Literal
 from app.services.assistant_evidence import EvidenceQueryError, canonical_queries, catalog, collect_evidence
+from app.services.cuy_assistant import answer_cuy_question
 from app.services.datasets import get_active_dataset
 from app.models.assistant import AssistantQueryPlan
 from app.services.assistant_context import plan_key, retrieval_context, save_plan, unsupported_question
 from app.config import get_settings
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
@@ -25,9 +27,20 @@ from app.schemas.production_optimization import (
     OptimizationRunDetailResponse,
 )
 from app.services.datasets import NoActiveDatasetError
+from app.services.operational_assumptions import (
+    CHANGEOVER_TIME_PRESENT,
+    MAINTENANCE_PROFILES,
+    REACTIVE_BUFFER_PCT,
+    REACTIVE_CAPTURE_PCT,
+    SETUP_COST_PER_LOT,
+    as_dict as assumptions_as_dict,
+)
 from app.services.optimization_report import build_optimization_pdf, build_optimization_workbook
+from app.services.before_after import build_before_after_comparison
+from app.services.stochastic_decision import build_stochastic_analysis
 from app.services.production_optimization import (
     OptimizationInputError,
+    OptimizationSolveError,
     build_optimization_overview,
     create_optimization_run,
     create_contract_only_reference,
@@ -39,6 +52,11 @@ from app.tasks import run_production_optimization_task
 
 
 router = APIRouter(prefix="/production-optimization", tags=["production optimization"])
+
+
+@router.get("/assumptions")
+def get_operational_assumptions() -> dict:
+    return assumptions_as_dict()
 
 
 @router.get("/overview", response_model=OptimizationOverviewResponse)
@@ -61,6 +79,16 @@ def start_production_optimization(
             scenario=request.scenario,
             contract_code=request.contract_code,
             flexibility=request.flexibility,
+            objective_mode=request.objective_mode,
+            enforce_min_lot=request.enforce_min_lot,
+            min_lot_multiplier=request.min_lot_multiplier,
+            maintenance_mode=request.maintenance_mode,
+            downtime_pct=request.downtime_pct,
+            maintenance_cost_per_machine=request.maintenance_cost_per_machine,
+            changeover_time_per_lot=request.changeover_time_per_lot,
+            setup_cost_per_lot=request.setup_cost_per_lot,
+            stockout_penalty=request.stockout_penalty,
+            min_optional_service_pct=request.min_optional_service_pct,
         )
     except (NoActiveDatasetError, OptimizationInputError) as error:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(error)) from error
@@ -124,6 +152,66 @@ def get_production_optimization_run(run_id: UUID, db: Session = Depends(get_db))
     if run is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No existe la optimización solicitada.")
     return OptimizationRunDetailResponse.model_validate(run)
+
+
+@router.get("/runs/{run_id}/before-after")
+def get_before_after_comparison(
+    run_id: UUID,
+    present_downtime_pct: Decimal = Query(default=MAINTENANCE_PROFILES["corrective"]["downtime_pct"], ge=0, le=60),
+    present_changeover_time: Decimal = Query(default=CHANGEOVER_TIME_PRESENT, ge=0, le=100000),
+    present_setup_cost: Decimal = Query(default=SETUP_COST_PER_LOT, ge=0, le=100000),
+    present_corrective_cost_per_machine: Decimal = Query(default=MAINTENANCE_PROFILES["corrective"]["cost_per_machine"], ge=0, le=100000),
+    present_overstock_buffer_pct: Decimal = Query(default=REACTIVE_BUFFER_PCT, ge=0, le=100),
+    present_commercial_capture_pct: Decimal = Query(default=REACTIVE_CAPTURE_PCT, ge=10, le=100),
+    db: Session = Depends(get_db),
+) -> dict:
+    try:
+        return build_before_after_comparison(
+            db,
+            run_id,
+            present_downtime_pct=present_downtime_pct,
+            present_changeover_time=present_changeover_time,
+            present_setup_cost=present_setup_cost,
+            present_corrective_cost_per_machine=present_corrective_cost_per_machine,
+            present_overstock_buffer_pct=present_overstock_buffer_pct,
+            present_commercial_capture_pct=present_commercial_capture_pct,
+        )
+    except OptimizationInputError as error:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(error)) from error
+    except OptimizationSolveError as error:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(error)) from error
+
+
+@router.get("/stochastic-analysis")
+def get_stochastic_analysis(
+    contract_code: str | None = Query(default=None, min_length=1, max_length=64),
+    flexibility: Decimal | None = Query(default=None, ge=0, le=1),
+    hurwicz_alpha: float = Query(default=0.5, ge=0.0, le=1.0),
+    shortage_penalty_multiplier: float = Query(default=2.5, ge=1.0, le=20.0),
+    monte_carlo_iterations: int = Query(default=300, ge=50, le=1000),
+    demand_volatility_pct: float = Query(default=15.0, ge=0.0, le=60.0),
+    breakdown_probability_pct: float = Query(default=10.0, ge=0.0, le=60.0),
+    seed: int = Query(default=42, ge=0, le=999999),
+    db: Session = Depends(get_db),
+) -> dict:
+    try:
+        return build_stochastic_analysis(
+            db,
+            contract_code=contract_code,
+            flexibility=flexibility,
+            hurwicz_alpha=hurwicz_alpha,
+            shortage_penalty_multiplier=shortage_penalty_multiplier,
+            monte_carlo_iterations=monte_carlo_iterations,
+            demand_volatility_pct=demand_volatility_pct,
+            breakdown_probability_pct=breakdown_probability_pct,
+            seed=seed,
+        )
+    except NoActiveDatasetError as error:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
+    except OptimizationInputError as error:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(error)) from error
+    except OptimizationSolveError as error:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(error)) from error
 
 
 class ConversationMessage(BaseModel):
@@ -241,6 +329,24 @@ def ask_assistant(request: ScenarioQuestion, db: Session = Depends(get_db)) -> d
 @router.post("/runs/{run_id}/ask", dependencies=[Depends(require_admin)])
 def ask_about_run(run_id: UUID, request: ScenarioQuestion, db: Session = Depends(get_db)) -> dict:
     return _answer_question(request, db, run_id)
+
+
+class CuyChatRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
+    active_module: str | None = Field(default=None, max_length=64)
+    run_id: UUID | None = None
+    history: list[ConversationMessage] = Field(default_factory=list, max_length=8)
+
+
+@router.post("/cuy-chat")
+def cuy_chat_endpoint(request: CuyChatRequest, db: Session = Depends(get_db)) -> dict:
+    return answer_cuy_question(
+        db,
+        request.question,
+        active_module=request.active_module,
+        run_id=request.run_id,
+        history=[{"role": m.role, "content": m.content} for m in request.history],
+    )
 
 
 @router.get("/runs/{run_id}/report.xlsx")

@@ -22,11 +22,16 @@ from app.models import domain
 from app.models.etl import Dataset, DatasetImport
 from app.models.optimization import OptimizationMachinePlan, OptimizationMarketSale, OptimizationProductPlan, OptimizationRun
 from app.services.datasets import get_active_dataset
+from app.services.operational_assumptions import MAINTENANCE_PROFILES
 from app.services.project_units import get_project_units
 
 
 ZERO = Decimal("0")
 OUTPUT_QUANTUM = Decimal("0.00000001")
+MAINTENANCE_MODE_DEFAULTS: dict[str, tuple[Decimal, Decimal]] = {
+    mode: (profile["downtime_pct"], profile["cost_per_machine"])
+    for mode, profile in MAINTENANCE_PROFILES.items()
+}
 
 
 class OptimizationInputError(ValueError):
@@ -127,6 +132,16 @@ def create_optimization_run(
     scenario: int,
     contract_code: str,
     flexibility: Decimal,
+    objective_mode: str = "maximize_margin",
+    enforce_min_lot: bool = True,
+    min_lot_multiplier: Decimal = Decimal("1"),
+    maintenance_mode: str = "none",
+    downtime_pct: Decimal = ZERO,
+    maintenance_cost_per_machine: Decimal = ZERO,
+    changeover_time_per_lot: Decimal = ZERO,
+    setup_cost_per_lot: Decimal = ZERO,
+    stockout_penalty: Decimal = ZERO,
+    min_optional_service_pct: Decimal = ZERO,
 ) -> OptimizationRun:
     dataset, dataset_import = get_active_dataset(db)
     scenario_exists = db.scalar(
@@ -147,6 +162,14 @@ def create_optimization_run(
     )
     if term_exists is None:
         raise OptimizationInputError("La condición contractual seleccionada no existe en el dataset activo.")
+
+    if objective_mode != "maximize_margin":
+        raise OptimizationInputError(
+            "El modelo usa un único objetivo: maximizar el margen operativo cumpliendo el 100 % de contratos. "
+            "Minimizar costos equivale a la 'Referencia solo contratos' cuando el ingreso es fijo; con ventas opcionales rechazaría pedidos rentables."
+        )
+    if maintenance_mode not in ("none", "corrective", "preventive", "predictive"):
+        raise OptimizationInputError("El modo de mantenimiento debe ser none, corrective, preventive o predictive.")
 
     run = OptimizationRun(
         dataset_id=dataset.id,
@@ -171,6 +194,18 @@ def create_optimization_run(
             "non_contract_demand": "optional",
             "capacity_policy": "first_period_constant_per_machine",
             "capacity_policy_note": "Capacidad regular y extraordinaria del primer periodo aplicada en todos los periodos; supuesto del proyecto.",
+            "model_options": {
+                "objective_mode": objective_mode,
+                "enforce_min_lot": enforce_min_lot,
+                "min_lot_multiplier": str(min_lot_multiplier),
+                "maintenance_mode": maintenance_mode,
+                "downtime_pct": str(downtime_pct),
+                "maintenance_cost_per_machine": str(maintenance_cost_per_machine),
+                "changeover_time_per_lot": str(changeover_time_per_lot),
+                "setup_cost_per_lot": str(setup_cost_per_lot),
+                "stockout_penalty": str(stockout_penalty),
+                "min_optional_service_pct": str(min_optional_service_pct),
+            },
         },
     )
     db.add(run)
@@ -478,12 +513,46 @@ def execute_optimization_run(db: Session, run_id: UUID) -> OptimizationRun:
     contract_revenue: dict[tuple[str, int], Decimal] = data["contract_revenue"]
     holding_cost: Decimal = data["holding_cost"]
 
+    model_options = dict(snapshot.get("model_options") or {})
+    objective_mode = str(model_options.get("objective_mode", "maximize_margin"))
+    enforce_min_lot = bool(model_options.get("enforce_min_lot", True))
+    min_lot_multiplier = Decimal(str(model_options.get("min_lot_multiplier", "1")))
+    maintenance_mode = str(model_options.get("maintenance_mode", "none"))
+    raw_downtime_pct = Decimal(str(model_options.get("downtime_pct", "0")))
+    raw_maint_cost = Decimal(str(model_options.get("maintenance_cost_per_machine", "0")))
+    changeover_time_per_lot = Decimal(str(model_options.get("changeover_time_per_lot", "0")))
+    setup_cost_per_lot = Decimal(str(model_options.get("setup_cost_per_lot", "0")))
+    stockout_penalty = Decimal(str(model_options.get("stockout_penalty", "0")))
+    min_optional_service_pct = Decimal(str(model_options.get("min_optional_service_pct", "0")))
+
+    if maintenance_mode in MAINTENANCE_MODE_DEFAULTS:
+        default_dt, default_mc = MAINTENANCE_MODE_DEFAULTS[maintenance_mode]
+        effective_downtime_pct = raw_downtime_pct if raw_downtime_pct > ZERO else default_dt
+        effective_maint_cost = raw_maint_cost if raw_maint_cost > ZERO else default_mc
+    else:
+        effective_downtime_pct = raw_downtime_pct
+        effective_maint_cost = raw_maint_cost
+
+    if effective_downtime_pct > ZERO:
+        capacity_factor = Decimal("1") - (effective_downtime_pct / Decimal("100"))
+        effective_capacities = {
+            key: (reg * capacity_factor, ovt * capacity_factor)
+            for key, (reg, ovt) in capacities.items()
+        }
+    else:
+        effective_capacities = capacities
+
+    changeover_f = _float(changeover_time_per_lot)
     production_upper: dict[tuple[str, int], float] = {}
     for product in products:
         required_machines = [machine for machine in machines if (product, machine) in operation_times]
         for period in periods:
             production_upper[(product, period)] = min(
-                _float(capacities[(machine, period)][0] + capacities[(machine, period)][1])
+                max(
+                    0.0,
+                    _float(effective_capacities[(machine, period)][0] + effective_capacities[(machine, period)][1])
+                    - changeover_f,
+                )
                 / _float(operation_times[(product, machine)])
                 for machine in required_machines
             )
@@ -516,20 +585,33 @@ def execute_optimization_run(db: Session, run_id: UUID) -> OptimizationRun:
 
     model.inventory_balance = Constraint(model.P, model.T, rule=inventory_balance_rule)
     model.non_contract_limit = Constraint(model.NC, rule=lambda model_, product, market, period: model_.non_contract_sales[product, market, period] <= _float(non_contract[(product, market, period)]["demand"]))
-    model.minimum_lot = Constraint(model.P, model.T, rule=lambda model_, product, period: model_.production[product, period] >= _float(product_data[product]["minimum_lot"]) * model_.lot_active[product, period])
+    if enforce_min_lot:
+        model.minimum_lot = Constraint(
+            model.P,
+            model.T,
+            rule=lambda model_, product, period: model_.production[product, period] >= _float(product_data[product]["minimum_lot"] * min_lot_multiplier) * model_.lot_active[product, period],
+        )
     model.maximum_lot = Constraint(model.P, model.T, rule=lambda model_, product, period: model_.production[product, period] <= production_upper[(product, period)] * model_.lot_active[product, period])
+
+    if min_optional_service_pct > ZERO and snapshot.get("plan_type") != "contract_only" and non_contract:
+        total_opt_demand_f = sum(_float(item["demand"]) for item in non_contract.values())
+        if total_opt_demand_f > 0:
+            model.min_optional_service = Constraint(
+                expr=sum(model.non_contract_sales[key] for key in model.NC) >= (_float(min_optional_service_pct) / 100.0) * total_opt_demand_f
+            )
 
     def machine_balance_rule(model_, machine: str, period: int):
         load = sum(
             model_.production[product, period] * _float(operation_times[(product, machine)])
+            + (model_.lot_active[product, period] * changeover_f if changeover_f > 0 else 0)
             for product in products
             if (product, machine) in operation_times
         )
         return load == model_.regular_used[machine, period] + model_.overtime_used[machine, period]
 
     model.machine_balance = Constraint(model.M, model.T, rule=machine_balance_rule)
-    model.regular_capacity = Constraint(model.M, model.T, rule=lambda model_, machine, period: model_.regular_used[machine, period] <= _float(capacities[(machine, period)][0]))
-    model.overtime_capacity = Constraint(model.M, model.T, rule=lambda model_, machine, period: model_.overtime_used[machine, period] <= _float(capacities[(machine, period)][1]))
+    model.regular_capacity = Constraint(model.M, model.T, rule=lambda model_, machine, period: model_.regular_used[machine, period] <= _float(effective_capacities[(machine, period)][0]))
+    model.overtime_capacity = Constraint(model.M, model.T, rule=lambda model_, machine, period: model_.overtime_used[machine, period] <= _float(effective_capacities[(machine, period)][1]))
 
     fixed_contract_revenue = sum(contract_revenue.values(), ZERO)
     optional_revenue_expression = sum(model.non_contract_sales[key] * _float(non_contract[key]["price"]) for key in non_contract)
@@ -537,8 +619,19 @@ def execute_optimization_run(db: Session, run_id: UUID) -> OptimizationRun:
     regular_machine_cost_expression = sum(model.regular_used[machine, period] * _float(machine_costs[machine][0]) for machine in machines for period in periods)
     overtime_machine_cost_expression = sum(model.overtime_used[machine, period] * _float(machine_costs[machine][0] * (Decimal("1") + machine_costs[machine][1])) for machine in machines for period in periods)
     holding_cost_expression = sum(model.inventory[product, period] * _float(holding_cost) for product in products for period in periods)
+    setup_cost_f = _float(setup_cost_per_lot)
+    setup_cost_expression = sum(model.lot_active[product, period] * setup_cost_f for product in products for period in periods) if setup_cost_f > 0 else 0
+    fixed_maintenance_cost = Decimal(len(machines)) * effective_maint_cost
+    fixed_maintenance_cost_f = _float(fixed_maintenance_cost) if fixed_maintenance_cost > ZERO else 0
+    stockout_penalty_f = _float(stockout_penalty)
+    stockout_penalty_expression = (
+        sum((_float(non_contract[key]["demand"]) - model.non_contract_sales[key]) * stockout_penalty_f for key in non_contract)
+        if stockout_penalty_f > 0
+        else 0
+    )
+
     model.objective = Objective(
-        expr=_float(fixed_contract_revenue) + optional_revenue_expression - product_cost_expression - regular_machine_cost_expression - overtime_machine_cost_expression - holding_cost_expression,
+        expr=_float(fixed_contract_revenue) + optional_revenue_expression - product_cost_expression - regular_machine_cost_expression - overtime_machine_cost_expression - holding_cost_expression - setup_cost_expression - fixed_maintenance_cost_f - stockout_penalty_expression,
         sense=maximize,
     )
 
@@ -647,7 +740,7 @@ def execute_optimization_run(db: Session, run_id: UUID) -> OptimizationRun:
     for machine in machines:
         regular_rate, incremental_rate = machine_costs[machine]
         for period in periods:
-            regular_capacity, overtime_capacity = capacities[(machine, period)]
+            regular_capacity, overtime_capacity = effective_capacities[(machine, period)]
             regular_used = _decimal(value(model.regular_used[machine, period]))
             overtime_used = _decimal(value(model.overtime_used[machine, period]))
             combined_capacity = regular_capacity + overtime_capacity
@@ -671,9 +764,47 @@ def execute_optimization_run(db: Session, run_id: UUID) -> OptimizationRun:
                 )
             )
 
+    raw_active_lots = sum(int(round(value(model.lot_active[product, period]))) for product in products for period in periods)
+    active_lots_count = (
+        raw_active_lots
+        if (setup_cost_per_lot > ZERO or changeover_time_per_lot > ZERO)
+        else sum(1 for row in product_plan_rows if row.production > ZERO)
+    )
+    total_setup_cost = _decimal(Decimal(raw_active_lots) * setup_cost_per_lot)
+    total_maintenance_cost = _decimal(fixed_maintenance_cost)
+    total_stockout_penalty_cost = _decimal(
+        sum((row.available_demand - row.accepted_sales) * stockout_penalty for row in market_sale_rows)
+    )
+    unmet_optional_demand = total_optional_demand - total_optional_sales
+    stockout_revenue_loss = sum((row.available_demand - row.accepted_sales) * row.unit_price for row in market_sale_rows)
+    stockout_opportunity_cost = sum(
+        (row.available_demand - row.accepted_sales) * max(ZERO, row.unit_price - product_data[row.product_code]["cost"])
+        for row in market_sale_rows
+    )
+
+    next_period_map = {periods[idx]: periods[idx + 1] if idx + 1 < len(periods) else None for idx in range(len(periods))}
+    nc_demand_by_pp: dict[tuple[str, int], Decimal] = defaultdict(lambda: ZERO)
+    for key, item in non_contract.items():
+        nc_demand_by_pp[(key[0], key[2])] += item["demand"]
+    overstock_units = ZERO
+    for row in product_plan_rows:
+        nxt = next_period_map[row.period]
+        next_demand = (contract_demand.get((row.product_code, nxt), ZERO) + nc_demand_by_pp[(row.product_code, nxt)]) if nxt is not None else ZERO
+        ceiling = Decimal("1.5") * next_demand
+        if row.ending_inventory > ceiling:
+            overstock_units += row.ending_inventory - ceiling
+    overstock_carrying_cost = overstock_units * holding_cost
+
     total_contract_revenue = sum(contract_revenue.values(), ZERO)
     total_revenue = total_contract_revenue + total_optional_revenue
-    total_cost = total_product_cost + total_regular_machine_cost + total_overtime_machine_cost + total_holding_cost
+    total_cost = (
+        total_product_cost
+        + total_regular_machine_cost
+        + total_overtime_machine_cost
+        + total_holding_cost
+        + total_setup_cost
+        + total_maintenance_cost
+    )
     modeled_margin = total_revenue - total_cost
     service_rate = total_optional_sales / total_optional_demand * Decimal("100") if total_optional_demand else ZERO
 
@@ -705,6 +836,18 @@ def execute_optimization_run(db: Session, run_id: UUID) -> OptimizationRun:
         "non_contract_service_rate_pct": _float(_decimal(service_rate)),
         "max_machine_utilization_pct": _float(_decimal(max_machine_utilization)),
         "contract_fulfillment_pct": 100.0,
+        "objective_mode": objective_mode,
+        "maintenance_mode": maintenance_mode,
+        "downtime_pct_applied": _float(_decimal(effective_downtime_pct)),
+        "active_lots_count": active_lots_count,
+        "setup_cost": _float(total_setup_cost),
+        "maintenance_cost": _float(total_maintenance_cost),
+        "stockout_penalty_cost": _float(total_stockout_penalty_cost),
+        "unmet_optional_demand": _float(_decimal(unmet_optional_demand)),
+        "stockout_revenue_loss": _float(_decimal(stockout_revenue_loss)),
+        "stockout_opportunity_cost": _float(_decimal(stockout_opportunity_cost)),
+        "overstock_units": _float(_decimal(overstock_units)),
+        "overstock_carrying_cost": _float(_decimal(overstock_carrying_cost)),
     }
     run.finished_at = datetime.now(timezone.utc)
     db.add_all(product_plan_rows)
