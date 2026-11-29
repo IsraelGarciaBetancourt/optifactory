@@ -4,6 +4,8 @@ Los documentos están agrupados por tema para que sea fácil encontrar guías, e
 
 ## Guías y criterios del proyecto
 
+- [UML del sistema actual](UML_OPTIFACTORY_ACTUAL.md)
+- [Corrección final y pruebas del 29/11/2026](VERIFICACION_FINAL_2026-11-29.md)
 - [Guion de exposición de OptiFactory por módulo](GUIA_EXPOSICION_MODULOS.md)
 - [Contexto unificado para la exposición y el GDD](CONTEXTO_EXPOSICION_GDD.md)
 - [Desarrollo local](guias/GUIA_DESARROLLO_LOCAL.md)

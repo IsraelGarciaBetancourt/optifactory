@@ -22,7 +22,7 @@ from app.services.production_optimization import (
     _load_model_data,
     get_optimization_run,
 )
-from app.services.production_scheduling import ProductionSchedulingError, load_scheduling_inputs
+from app.services.production_scheduling import ProductionSchedulingError, load_scheduling_inputs, compute_engine_fingerprint
 from app.services.scenario_solver import (
     build_independent_reference_plan,
     simulate_reactive_policy,
@@ -358,6 +358,8 @@ def build_before_after_comparison(
         validate_schedule=validate_schedule_principal,
         scheduling_inputs=scheduling_inputs,
         programming_window_seconds=snapshot.get("programming_window_seconds"),
+        min_optional_service_pct=float(model_options.get("min_optional_service_pct", 0)) if snapshot.get("plan_type") != "contract_only" else 0.0,
+        allow_optional_sales=snapshot.get("plan_type") != "contract_only",
     )
     before_reference = {
         **_to_before_after_metrics(before_ref_raw),
@@ -375,7 +377,28 @@ def build_before_after_comparison(
         "comparable_at_full_contract_service": before_ref_raw["comparable_at_full_contract_service"],
         "comparability_note": before_ref_raw["comparability_note"],
         "monthly_plans": before_ref_raw["monthly_plans"],
+        "validation_checks": before_ref_raw["validation_checks"],
+        "execution_errors": before_ref_raw["execution_errors"],
+        "accounting_policy": before_ref_raw["accounting_policy"],
+        "total_planned_production": before_ref_raw["total_planned_production"],
+        "total_work_in_process": before_ref_raw["total_work_in_process"],
+        "total_late_production": before_ref_raw["total_late_production"],
     }
+
+    saved_months = snapshot.get("production_schedule") or []
+    after_schedule_verified = (validate_schedule_principal and len(saved_months) == len(periods)
+                               and all(m.get("completion", float("inf")) <= m.get("horizon", 0) + 1e-6 for m in saved_months)
+                               and all(float(r.regular_used) <= float(r.regular_capacity) + 1e-6
+                                       and float(r.overtime_used) <= float(r.overtime_capacity) + 1e-6 for r in run.machine_plans))
+    same_engine = snapshot.get("engine_fingerprint") == compute_engine_fingerprint()
+    same_evaluator = before_reference["des_evaluated"] and after_schedule_verified and same_engine
+    comparable = before_reference["comparable_at_full_contract_service"] and (same_evaluator if validate_schedule_principal else True)
+    before_reference["comparable_at_full_contract_service"] = comparable
+    if validate_schedule_principal and not same_evaluator:
+        before_reference["comparability_note"] = (
+            "Comparación no equivalente: no se acreditó DES con la misma versión en ambos planes. "
+            + (before_reference["comparability_note"] if not before_ref_raw["comparable_at_full_contract_service"] else "")
+        ).strip()
 
     p_margin_delta = _r(after_principal["margin"] - before_reference["margin"])
     p_zef_delta = _r(after_principal["effective_objective_zef"] - before_reference["effective_objective_zef"])
@@ -427,7 +450,10 @@ def build_before_after_comparison(
             "same_dataset": True,
             "same_scenario": True,
             "same_operational_assumptions": True,
-            "same_evaluator": True,
+            "same_evaluator": same_evaluator,
+            "after_schedule_verified": after_schedule_verified,
+            "same_engine_version": same_engine,
+            "reference_checks": before_reference["validation_checks"],
             "before_contracts_fulfilled": before_reference["contracts_fulfilled"],
             "comparable_at_full_contract_service": before_reference["comparable_at_full_contract_service"],
             "note": before_reference["comparability_note"],

@@ -146,11 +146,20 @@ export function evaluateConventionalMonth(
   const atHorizon = simulation.advance(horizon);
   const completedWithinHorizon = atHorizon.complete && Math.abs(atHorizon.finishedQuantity - expected) <= 1e-6;
   const finishedWithinHorizon = atHorizon.finishedQuantity;
+  const completedByProduct = { ...atHorizon.finishedByProduct };
+  const workInProcessByProduct: Record<string, number> = {};
+  for (const lot of atHorizon.lots) {
+    workInProcessByProduct[lot.product] = (workInProcessByProduct[lot.product] ?? 0) + lot.quantity;
+  }
+  const releasedByProduct = Object.fromEntries(config.products.map(product => [product.code,
+    (completedByProduct[product.code] ?? 0) + (workInProcessByProduct[product.code] ?? 0)]));
+  const withinTimeline = simulation.getTimeline().map(item => ({ ...item, end: Math.min(item.end, horizon) }))
+    .filter(item => item.start < horizon && item.end > item.start);
   const finalState = atHorizon.complete ? atHorizon : simulation.advance(Math.max(horizon * 12, 3600 * 2400));
 
   const busy = new Map<string, number>();
   const changes = new Map<string, number>();
-  for (const interval of simulation.getTimeline()) {
+  for (const interval of withinTimeline) {
     if (interval.kind === "breakdown") continue;
     const duration = interval.end - interval.start;
     busy.set(interval.machine, (busy.get(interval.machine) ?? 0) + duration);
@@ -166,13 +175,18 @@ export function evaluateConventionalMonth(
     usage[machine.code] = { regular, overtime, changeover: changes.get(machine.code) ?? 0 };
     usageCost += regular * machine.regularRate + overtime * machine.overtimeRate;
   }
-  const setupCost = finalState.totalChangeovers * setupRate;
-  const repairCost = finalState.maintenanceCost;
+  const setupCost = atHorizon.totalChangeovers * setupRate;
+  const repairCost = atHorizon.maintenanceCost;
   return {
     config: candidate,
     completion: finalState.time,
     completedWithinHorizon,
     finishedWithinHorizon,
+    completedByProduct,
+    workInProcessByProduct,
+    releasedByProduct,
+    lateByProduct: Object.fromEntries(config.products.map(product => [product.code,
+      Math.max(0, (finalState.finishedByProduct[product.code] ?? 0) - (completedByProduct[product.code] ?? 0))])),
     expectedQuantity: expected,
     overrunSeconds: Math.max(0, finalState.time - horizon),
     usage,

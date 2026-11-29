@@ -4,6 +4,21 @@ import { FactorySimulation, validateSimulation } from "../app/lib/factory-simula
 import { formatHours } from "../app/lib/project-units.ts";
 import { summarizeBaseCapacity } from "../app/lib/production-capacity.ts";
 import { scheduleProductionMonth } from "../app/lib/production-schedule.ts";
+import { evaluateConventionalMonth } from "../app/lib/production-schedule.ts";
+
+test("la referencia separa terminados, WIP, tardíos y costos de la ventana", () => {
+  const reference = { transportTime: 1, products: [{ code: "A", quantity: 10, batchSize: 1, arrivalInterval: 1,
+    operations: [{ stage: 1, machine: "M", timePerUnit: 2 }] }] };
+  const machines = [{ code: "M", regularCapacity: 8, overtimeCapacity: 0, regularRate: 1, overtimeRate: 2 }];
+  const result = evaluateConventionalMonth(reference, machines, 8, 0);
+  assert.equal(result.completedWithinHorizon, false);
+  assert.equal(result.completedByProduct.A, 3);
+  assert.equal(result.finishedWithinHorizon, 3);
+  assert.equal(result.lateByProduct.A, 7);
+  assert.equal(result.releasedByProduct.A, result.completedByProduct.A + result.workInProcessByProduct.A);
+  assert.equal(result.usage.M.regular, 7); // clips the operation crossing the deadline
+  assert.equal(result.usage.M.overtime, 0);
+});
 
 const config = {
   transportTime: 1,
@@ -302,4 +317,26 @@ test("comparación integral 3D separa planes distintos, horizonte vs. makespan y
   );
   assert.deepEqual(isolated.baseline.config.products, isolated.alternative.config.products);
   assert.ok(isolated.alternative.metrics.makespan <= isolated.baseline.metrics.makespan);
+});
+
+test("el 3D y el evaluador económico reconocen setup y reparaciones solo hasta el cierre", async () => {
+  const { compareIntegralPlansSimulation } = await import("../app/lib/factory-simulation.ts");
+  const { evaluateConventionalMonth } = await import("../app/lib/production-schedule.ts");
+  const config = {
+    transportTime: 1, changeoverTime: 2,
+    maintenanceProfile: { mode: "corrective", breakdownInterval: 4, repairDuration: 3, repairCost: 7 },
+    products: [{ code: "A", quantity: 10, batchSize: 1, arrivalInterval: 1,
+      operations: [{ stage: 1, machine: "M1", timePerUnit: 2 }] }],
+  };
+  const horizon = 8;
+  const machines = [{ code: "M1", regularCapacity: 8, overtimeCapacity: 0, regularRate: 1, overtimeRate: 2 }];
+  const evaluated = evaluateConventionalMonth(config, machines, horizon, 120);
+  const report = compareIntegralPlansSimulation(evaluated.config, evaluated.config, horizon, { setupRate: 120 });
+  assert.equal(report.before.finishedWithinHorizon, evaluated.finishedWithinHorizon);
+  assert.equal(report.before.setupCost, evaluated.setupCost);
+  assert.equal(report.before.repairCost, evaluated.repairCost);
+  assert.equal(report.before.operationalSubtotal, evaluated.setupCost + evaluated.repairCost);
+  const eventual = new FactorySimulation(config).advance(10000);
+  assert.ok(eventual.maintenanceCost > report.before.repairCost);
+  assert.ok(report.beforeKpis.perMachine.every(m => m.utilization <= 1 && m.availability >= 0));
 });

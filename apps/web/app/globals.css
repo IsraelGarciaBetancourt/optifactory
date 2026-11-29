@@ -994,6 +994,7 @@ code, pre, .module-code, .module-number {
 }
 
 .sim-gantt {
+  min-width: 0;
   background: rgba(255, 255, 255, 0.78);
   border: 1px solid rgba(148, 174, 206, 0.34);
   border-radius: 14px;
@@ -1003,6 +1004,8 @@ code, pre, .module-code, .module-number {
 .sim-gantt-head {
   align-items: center;
   display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   justify-content: space-between;
   margin-bottom: 8px;
 }
@@ -1017,7 +1020,7 @@ code, pre, .module-code, .module-number {
   margin-top: 10px;
 }
 @media (max-width: 1050px) {
-  .sim-compare-grid { grid-template-columns: 1fr; }
+  .sim-compare-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* ── Kusky Floating Square Video Assistant ── */

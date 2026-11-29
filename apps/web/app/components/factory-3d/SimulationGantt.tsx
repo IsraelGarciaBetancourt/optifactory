@@ -58,7 +58,7 @@ export function SimulationGantt({
       {machines.length === 0 ? (
         <p style={{ margin: "10px 0 0", fontSize: 12, color: "#4b5f79" }}>Inicia la simulación para ver la línea de tiempo por máquina.</p>
       ) : (
-        <div style={{ overflowX: "auto" }}>
+        <div style={{ overflowX: "auto" }} role="region" aria-label={`Cronograma desplazable: ${title}`} tabIndex={0}>
           <svg viewBox={`0 0 ${svgWidth} ${svgHeight}`} className="sim-gantt-svg" role="img" aria-label={title}>
             {/* Grid lines */}
             {[0, 0.25, 0.5, 0.75, 1].map((frac) => {

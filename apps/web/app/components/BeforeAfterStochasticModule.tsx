@@ -104,6 +104,10 @@ type PrincipalComparison = {
     contract_fulfillment_pct: number;
     comparable_at_full_contract_service: boolean;
     comparability_note: string;
+    accounting_policy: string;
+    total_planned_production: number;
+    total_work_in_process: number;
+    total_late_production: number;
   };
   after_principal: BeforeAfterMetrics & {
     run_id: string;
@@ -640,7 +644,8 @@ export function BeforeAfterStochasticModule({ onNavigate }: { onNavigate?: (id: 
 
                     <section className="optimization-panel" style={{ marginTop: 14 }}>
                       <div className="optimization-panel-heading"><div><p className="eyebrow">Auditoría comparativa principal</p><h2>Indicadores: Referencia Independiente vs. Corrida Persistida</h2></div><span>Escenario {baData.scenario}</span></div>
-                      <div className="resource-table optimization-table" style={{ marginTop: 12 }}>
+                      <p>{before.accounting_policy}</p>
+                      <div className="resource-table optimization-table" role="region" aria-label="Comparación económica y producción al cierre" tabIndex={0} style={{ marginTop: 12 }}>
                         <table>
                           <thead>
                             <tr>
@@ -655,6 +660,10 @@ export function BeforeAfterStochasticModule({ onNavigate }: { onNavigate?: (id: 
                               ["Margen efectivo modelado (M_seq)", usd(before.margin), usd(after.margin), signedUsd(pc.delta.margin_delta_usd)],
                               ["Resultado efectivo penalizado (Z_ef = M_seq − P_N)", usd(before.effective_objective_zef), usd(after.effective_objective_zef), signedUsd(pc.delta.effective_objective_delta_usd)],
                               ["Ingresos totales reconocidos", usd(before.total_revenue), usd(after.total_revenue), signedUsd(pc.delta.revenue_delta_usd)],
+                              ["Producción prevista (m)", num(before.total_planned_production), num(after.total_production), "—"],
+                              ["Producción terminada al cierre (m)", num(before.total_production), num(after.total_production), signedNum(after.total_production - before.total_production)],
+                              ["WIP al cierre · suma de diagnósticos mensuales (m)", num(before.total_work_in_process), after.optimization_mode === "integrated" ? "0" : "No verificado", "—"],
+                              ["Producción tardía · extensión diagnóstica (m)", num(before.total_late_production), after.optimization_mode === "integrated" ? "0" : "No verificado", "—"],
                               ["Costo operativo total", usd(before.total_cost), usd(after.total_cost), signedUsd(pc.delta.cost_delta_usd)],
                               ["Costo de mantenimiento (programa + reparaciones)", usd(before.maintenance_breakdown_cost), usd(after.maintenance_breakdown_cost), signedUsd(after.maintenance_breakdown_cost - before.maintenance_breakdown_cost)],
                               ["Costo de setup / cambios de formato", usd(before.setup_cost), usd(after.setup_cost), signedUsd(after.setup_cost - before.setup_cost)],

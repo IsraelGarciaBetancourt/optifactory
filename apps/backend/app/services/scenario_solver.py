@@ -480,6 +480,8 @@ def build_independent_reference_plan(
     validate_schedule: bool = False,
     scheduling_inputs: dict[str, Any] | None = None,
     programming_window_seconds: float | None = None,
+    min_optional_service_pct: float = 0.0,
+    allow_optional_sales: bool = True,
 ) -> dict[str, Any]:
     """Build an independent academic conventional Lot-for-Lot (L4L) / FIFO month-by-month reference plan.
 
@@ -527,6 +529,14 @@ def build_independent_reference_plan(
     overtime_used: dict[tuple[str, int], float] = {(m, t): 0.0 for m in machines for t in periods}
     active_by_pt: dict[tuple[str, int], int] = {(p, t): 0 for p in products for t in periods}
     contract_rev_by_pt: dict[tuple[str, int], float] = {}
+    planned_production = {}
+    completed_production = {}
+    released_production = {}
+    monthly_execution = {}
+    des_schedules = []
+    execution_errors = []
+    setup_cost_by_period = {}
+    repair_cost_by_period = {}
 
     for t in periods:
         rem_total: dict[str, float] = {}
@@ -578,14 +588,48 @@ def build_independent_reference_plan(
         for p in products:
             c_dem = _f(contract_demand.get((p, t), ZERO))
             nc_keys = sorted([k for k in non_contract if k[0] == p and k[2] == t], key=lambda k: k[1])
-            opt_dem = sum(_f(non_contract[k]["demand"]) for k in nc_keys)
+            opt_dem = sum(_f(non_contract[k]["demand"]) for k in nc_keys) if allow_optional_sales else 0.0
             avail_after_contract = max(0.0, inv[p] + q_t[p] - c_dem)
             opt_need = max(0.0, opt_dem - avail_after_contract)
             _try_add(p, opt_need)
 
-        # Allocate stock to contracts first (revenue only on delivered meters), then optional offers in catalog order
+        # Observe the monthly deadline BEFORE allocating sales or carrying finished inventory.
+        execution = None
+        if validate_schedule and scheduling_inputs is not None:
+            try:
+                evaluated = evaluate_schedules(
+                    scheduling_inputs, {t: q_t}, capacities, machine_costs,
+                    changeover=co_f, setup_cost=setup_f, maintenance_mode=maintenance_mode,
+                    downtime_pct=float(downtime_pct), mode="conventional",
+                )
+                if len(evaluated) != 1 or evaluated[0].get("failed"):
+                    raise ProductionSchedulingError("La referencia no devolvió una evaluación mensual válida.")
+                execution = evaluated[0]
+                if any(q > 1e-6 for q in q_t.values()) and "completedByProduct" not in execution:
+                    raise ProductionSchedulingError("Falta el desglose de producción terminada al cierre.")
+                des_schedules.append(execution)
+            except ProductionSchedulingError as error:
+                execution_errors.append(f"P{t}: {error}")
+        elif validate_schedule:
+            execution_errors.append(f"P{t}: faltan rutas de simulación.")
+        monthly_execution[t] = execution
         for p in products:
-            q = q_t[p]
+            planned_production[(p, t)] = q_t[p]
+            # Fail closed: an unverified DES plan cannot create delivered meters.
+            completed_production[(p, t)] = (
+                float(execution.get("completedByProduct", {}).get(p, 0)) if execution is not None
+                else (0.0 if validate_schedule else q_t[p])
+            )
+            released_production[(p, t)] = (
+                float(execution.get("releasedByProduct", {}).get(p, 0)) if execution is not None
+                else (q_t[p] if not validate_schedule else 0.0)
+            )
+        setup_cost_by_period[t] = float(execution.get("setupCost", 0)) if execution is not None else sum(q > 1e-6 for q in q_t.values()) * setup_f
+        repair_cost_by_period[t] = float(execution.get("repairCost", 0)) if execution is not None else 0.0
+
+        # Only finished goods available at the deadline may satisfy this month's demand.
+        for p in products:
+            q = completed_production[(p, t)]
             production[(p, t)] = q
             active_by_pt[(p, t)] = 1 if q > 1e-6 else 0
             c_dem = _f(contract_demand.get((p, t), ZERO))
@@ -600,7 +644,7 @@ def build_independent_reference_plan(
 
             nc_keys = sorted([k for k in non_contract if k[0] == p and k[2] == t], key=lambda k: k[1])
             for k in nc_keys:
-                sold = min(avail, _f(non_contract[k]["demand"]))
+                sold = min(avail, _f(non_contract[k]["demand"])) if allow_optional_sales else 0.0
                 sales[k] = sold
                 avail = max(0.0, avail - sold)
 
@@ -618,46 +662,21 @@ def build_independent_reference_plan(
             use_ovt = max(0.0, total_m - use_reg)
             regular_used[(m, t)] = use_reg
             overtime_used[(m, t)] = use_ovt
+            if execution is not None:
+                usage = execution.get("usage", {}).get(m, {})
+                regular_used[(m, t)] = float(usage.get("regular", 0))
+                overtime_used[(m, t)] = float(usage.get("overtime", 0))
 
     # If integrated mode with scheduling inputs, evaluate the exact same DES engine in conventional FIFO order
-    des_schedules: list[dict[str, Any]] = []
-    des_evaluated = False
-    repair_cost_total = 0.0
-    setup_cost_by_period: dict[int, float] = {t: sum(active_by_pt[(p, t)] for p in products) * setup_f for t in periods}
-    repair_cost_by_period: dict[int, float] = {t: 0.0 for t in periods}
-    if validate_schedule and scheduling_inputs is not None:
-        try:
-            des_schedules = evaluate_schedules(
-                scheduling_inputs,
-                {t: {p: production[(p, t)] for p in products} for t in periods},
-                capacities,
-                machine_costs,
-                changeover=co_f,
-                setup_cost=setup_f,
-                maintenance_mode=maintenance_mode,
-                downtime_pct=float(downtime_pct),
-                mode="conventional",
-            )
-            des_evaluated = True
-            for month in des_schedules:
-                t = int(month["period"])
-                usage = month.get("usage") or {}
-                for m in machines:
-                    u_m = usage.get(m, {})
-                    regular_used[(m, t)] = float(u_m.get("regular", 0.0))
-                    overtime_used[(m, t)] = float(u_m.get("overtime", 0.0))
-                setup_cost_by_period[t] = float(month.get("setupCost", 0.0))
-                repair_cost_by_period[t] = float(month.get("repairCost", 0.0))
-                repair_cost_total += repair_cost_by_period[t]
-        except ProductionSchedulingError:
-            des_schedules = []
-            des_evaluated = False
+    des_evaluated = validate_schedule and len(des_schedules) == len(periods) and not execution_errors
+    repair_cost_total = sum(repair_cost_by_period.values())
 
     # Common economic evaluation
     total_contract_rev = sum(contract_rev_by_pt.values())
     total_opt_rev = sum(sales[k] * _f(non_contract[k]["price"]) for k in non_contract)
     total_rev = total_contract_rev + total_opt_rev
-    p_cost_total = sum(production[(p, t)] * _f(product_data[p]["cost"]) for p in products for t in periods)
+    # Academic period expense: released meters (including unfinished WIP), never a fabricated WIP resale value.
+    p_cost_total = sum(released_production[(p, t)] * _f(product_data[p]["cost"]) for p in products for t in periods)
     r_cost_total = sum(regular_used[(m, t)] * _f(machine_costs[m][0]) for m in machines for t in periods)
     o_cost_total = sum(overtime_used[(m, t)] * _f(machine_costs[m][0] * (Decimal("1") + machine_costs[m][1])) for m in machines for t in periods)
     h_cost_total = sum(inventory[(p, t)] * _f(holding_cost) for p in products for t in periods)
@@ -681,7 +700,7 @@ def build_independent_reference_plan(
         rev_o_t = sum(sales[k] * _f(non_contract[k]["price"]) for k in non_contract if k[2] == t)
         rev_t = rev_c_t + rev_o_t
         cost_t = (
-            sum(production[(p, t)] * _f(product_data[p]["cost"]) + inventory[(p, t)] * _f(holding_cost) for p in products)
+            sum(released_production[(p, t)] * _f(product_data[p]["cost"]) + inventory[(p, t)] * _f(holding_cost) for p in products)
             + sum(
                 regular_used[(m, t)] * _f(machine_costs[m][0])
                 + overtime_used[(m, t)] * _f(machine_costs[m][0] * (Decimal("1") + machine_costs[m][1]))
@@ -698,6 +717,12 @@ def build_independent_reference_plan(
             "period": t,
             "production": {p: _r(production[(p, t)], 4) for p in products},
             "total_production": _r(sum(production[(p, t)] for p in products)),
+            "planned_production": {p: _r(planned_production[(p, t)], 4) for p in products},
+            "completed_production": {p: _r(completed_production[(p, t)], 4) for p in products},
+            "released_production": {p: _r(released_production[(p, t)], 4) for p in products},
+            "work_in_process": (des_m or {}).get("workInProcessByProduct", {}),
+            "late_production": (des_m or {}).get("lateByProduct", {}),
+            "unreleased_production": {p: _r(max(0, planned_production[(p, t)] - released_production[(p, t)]), 4) for p in products},
             "contract_demand": _r(sum(_f(contract_demand.get((p, t), ZERO)) for p in products)),
             "contract_delivered": _r(sum(delivered_contract[(p, t)] for p in products)),
             "contract_shortage": _r(sum(shortage_units[(p, t)] for p in products)),
@@ -727,6 +752,25 @@ def build_independent_reference_plan(
         if total_contract_dem > 1e-9 else 100.0
     )
     contracts_fulfilled = total_contract_short <= 1e-6
+    finishes = (not validate_schedule) or (des_evaluated and all(m.get("completedWithinHorizon", False) for m in des_schedules))
+    capacity_ok = all(regular_used[(m, t)] <= _f(capacities[(m, t)][0]) * cap_factor + 1e-6
+                      and overtime_used[(m, t)] <= _f(capacities[(m, t)][1]) * cap_factor + 1e-6
+                      for m in machines for t in periods)
+    lot_ok = all(q <= 1e-6 or not enforce_min_lot or q + 1e-6 >= _f(product_data[p]["minimum_lot"]) * min_lot_multiplier
+                 for (p, _), q in planned_production.items())
+    optional_required = sum(_f(v["demand"]) for v in non_contract.values()) * min_optional_service_pct / 100
+    optional_ok = sum(sales.values()) + 1e-6 >= optional_required
+    equivalent = contracts_fulfilled and finishes and capacity_ok and lot_ok and optional_ok and (des_evaluated or not validate_schedule)
+    checks = {"des_required": validate_schedule, "des_evaluated": des_evaluated, "within_window": finishes,
+              "capacity_satisfied": capacity_ok, "minimum_lots_satisfied": lot_ok,
+              "optional_service_satisfied": optional_ok, "optional_service_required_m": _r(optional_required),
+              "contracts_fulfilled": contracts_fulfilled}
+    reasons = {"within_window": "finalización fuera de la ventana mensual", "capacity_satisfied": "capacidad excedida",
+               "minimum_lots_satisfied": "lote mínimo incumplido", "optional_service_satisfied": "servicio opcional mínimo incumplido",
+               "contracts_fulfilled": "contratos no cubiertos al cierre"}
+    note = ("Comparación equivalente bajo las restricciones verificadas." if equivalent else
+            "Comparación no equivalente: " + ", ".join(label for key, label in reasons.items() if not checks[key])
+            + ("; evaluación DES incompleta" if validate_schedule and not des_evaluated else ""))
 
     kpis = _compute_common_kpis(
         products=products,
@@ -747,6 +791,12 @@ def build_independent_reference_plan(
     return {
         "policy_name": "Referencia académica convencional (L4L mes a mes + despacho FIFO, sin MILP)",
         "des_evaluated": des_evaluated,
+        "execution_errors": execution_errors,
+        "validation_checks": checks,
+        "accounting_policy": "Solo se venden metros terminados al cierre. El costo unitario de metros liberados se reconoce como gasto académico del período. WIP y producción tardía son diagnósticos, no stock vendible ni reposición automática; no se certifica un horizonte rodante con WIP entre meses.",
+        "total_planned_production": _r(sum(planned_production.values())),
+        "total_work_in_process": _r(sum(sum((m or {}).get("workInProcessByProduct", {}).values()) for m in monthly_execution.values())),
+        "total_late_production": _r(sum(sum((m or {}).get("lateByProduct", {}).values()) for m in monthly_execution.values())),
         "margin": _r(modeled_margin),
         "effective_objective_zef": _r(effective_objective_zef),
         "optional_penalty_pn": _r(optional_penalty_pn),
@@ -768,16 +818,8 @@ def build_independent_reference_plan(
         "contracts_fulfilled": contracts_fulfilled,
         "contract_shortage_units": _r(total_contract_short),
         "contract_fulfillment_pct": contract_fulfillment_pct,
-        "comparable_at_full_contract_service": contracts_fulfilled,
-        "comparability_note": (
-            "Ambos planes cumplen el 100 % de los pedidos contractuales sobre el mismo dataset, escenario, costos y evaluador."
-            if contracts_fulfilled
-            else (
-                f"La política convencional miope (sin anticipación multiperíodo) presentó un faltante contractual de "
-                f"{_r(total_contract_short):,.2f} m ({contract_fulfillment_pct:.2f}% de cumplimiento) en picos de demanda; "
-                f"no se inventaron compras externas ni ingresos por metros no entregados. Comparación económica condicionada a distinto nivel de servicio contractual."
-            )
-        ),
+        "comparable_at_full_contract_service": equivalent,
+        "comparability_note": note,
         "production": production,
         "inventory": inventory,
         "sales": sales,

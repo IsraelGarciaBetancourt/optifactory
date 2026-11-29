@@ -50,6 +50,7 @@ export type SimulationSnapshot = {
   arrived: number;
   finished: number;
   finishedQuantity: number;
+  finishedByProduct: Record<string, number>;
   complete: boolean;
   blocked: boolean;
   totalChangeovers: number;
@@ -266,6 +267,7 @@ export class FactorySimulation {
   private arrived = 0;
   private finished = 0;
   private finishedQuantity = 0;
+  private finishedByProduct: Record<string, number> = {};
   private events: Event[] = [];
   private visualTransfers: TransferEvent[] = [];
   private machines: Record<string, MachineState> = {};
@@ -391,6 +393,7 @@ export class FactorySimulation {
         const from = lot.machine; lot.stage++;
         if (lot.stage === product.operations.length) {
           this.lots.delete(lot.id); this.finished++; this.finishedQuantity += lot.quantity;
+          this.finishedByProduct[lot.product] = (this.finishedByProduct[lot.product] ?? 0) + lot.quantity;
           const entered = this.lotEnteredAt[lot.id];
           if (entered !== undefined) this.leadTimes.push(Math.max(0, event.time - entered));
         } else {
@@ -448,6 +451,7 @@ export class FactorySimulation {
       arrived: this.arrived,
       finished: this.finished,
       finishedQuantity: this.finishedQuantity,
+      finishedByProduct: { ...this.finishedByProduct },
       materials: { ...this.materials },
       complete: this.events.length === 0 && this.lots.size === 0,
       blocked: this.events.length === 0 && this.lots.size > 0,
@@ -691,25 +695,28 @@ function runConfigMetrics(config: SimulationConfig, horizon: number, setupRate: 
   const atHorizon = simulation.advance(horizon);
   const finishedWithinHorizon = atHorizon.finishedQuantity;
   const completedWithinHorizon = atHorizon.complete && Math.abs(finishedWithinHorizon - expected) <= 1e-6;
+  const periodTimeline = simulation.getTimeline().map(item => ({ ...item, end: Math.min(item.end, horizon) }))
+    .filter(item => item.start < horizon && item.end > item.start);
+  const periodLeadTimes = simulation.getLeadTimes();
   const finalSnap = atHorizon.complete ? atHorizon : simulation.advance(Math.max(1e9, horizon * 50));
-  const setupCost = setupCostOverride ?? finalSnap.totalChangeovers * setupRate;
+  const setupCost = setupCostOverride ?? atHorizon.totalChangeovers * setupRate;
   const metrics: SimulationRunMetrics = {
     makespan: Number(finalSnap.time.toFixed(2)),
     completedWithinHorizon,
     finishedWithinHorizon: Number(finishedWithinHorizon.toFixed(4)),
     expectedQuantity: Number(expected.toFixed(4)),
     overrunSeconds: Number(Math.max(0, finalSnap.time - horizon).toFixed(2)),
-    breakdowns: finalSnap.totalBreakdowns,
-    downtime: Number(finalSnap.totalDowntime.toFixed(2)),
-    changeovers: finalSnap.totalChangeovers,
-    changeoverTime: Number(finalSnap.totalChangeoverTime.toFixed(2)),
-    avgDurabilityPct: finalSnap.avgDurabilityPct,
-    repairCost: Number(finalSnap.maintenanceCost.toFixed(2)),
+    breakdowns: atHorizon.totalBreakdowns,
+    downtime: Number(periodTimeline.filter(item => item.kind === "breakdown").reduce((sum, item) => sum + item.end - item.start, 0).toFixed(2)),
+    changeovers: atHorizon.totalChangeovers,
+    changeoverTime: Number(periodTimeline.filter(item => item.kind === "changeover").reduce((sum, item) => sum + item.end - item.start, 0).toFixed(2)),
+    avgDurabilityPct: atHorizon.avgDurabilityPct,
+    repairCost: Number(atHorizon.maintenanceCost.toFixed(2)),
     setupCost: Number(setupCost.toFixed(2)),
-    operationalSubtotal: Number((finalSnap.maintenanceCost + setupCost).toFixed(2)),
+    operationalSubtotal: Number((atHorizon.maintenanceCost + setupCost).toFixed(2)),
   };
   const timeline = simulation.getTimeline();
-  const kpis = computeSimulationKpis(timeline, simulation.getLeadTimes(), finalSnap.time, finalSnap.finishedQuantity);
+  const kpis = computeSimulationKpis(periodTimeline, periodLeadTimes, horizon, finishedWithinHorizon);
   return { metrics, timeline, kpis };
 }
 

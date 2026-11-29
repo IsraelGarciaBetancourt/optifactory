@@ -647,7 +647,7 @@ export function FactoryVisualizationModule() {
                         </tr>
                       </thead>
                       <tbody>
-                        <tr><td><strong>Producción mensual planificada (m)</strong></td><td>{format(beforeComm.total_production)}</td><td>{format(afterComm.total_production)}</td><td>{signedFmt(afterComm.total_production - beforeComm.total_production)}</td></tr>
+                        <tr><td><strong>Producción terminada al cierre (m)</strong></td><td>{format(beforeComm.total_production)}</td><td>{format(afterComm.total_production)}</td><td>{signedFmt(afterComm.total_production - beforeComm.total_production)}</td></tr>
                         <tr><td><strong>Contrato atendido / Faltante (m)</strong></td><td>{format(beforeComm.contract_delivered)} / {format(beforeComm.contract_shortage)}</td><td>{format(afterComm.contract_delivered)} / 0</td><td>{signedFmt(-beforeComm.contract_shortage)} m faltante</td></tr>
                         <tr><td><strong>Ventas opcionales atendidas (m)</strong></td><td>{format(beforeComm.optional_sales)}</td><td>{format(afterComm.optional_sales)}</td><td>{signedFmt(afterComm.optional_sales - beforeComm.optional_sales)}</td></tr>
                         <tr><td><strong>Inventario final del mes (m)</strong></td><td>{format(beforeComm.ending_inventory)}</td><td>{format(afterComm.ending_inventory)}</td><td>{signedFmt(afterComm.ending_inventory - beforeComm.ending_inventory)}</td></tr>

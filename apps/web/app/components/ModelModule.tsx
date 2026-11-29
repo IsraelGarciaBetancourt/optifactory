@@ -128,7 +128,7 @@ export function ModelModule({ onNavigate }: { onNavigate: (id: string) => void }
         </div>
         <p className={styles.lead}>
           <strong>Nota de costos:</strong> {variable("c", "p")} representa el costo unitario agregado de producción proveniente del Excel (USD/m);
-          su composición interna (materia prima vs. mano de obra directa) no está desagregada en la fuente, por lo que no se suman rubros separados que causarían doble conteo.
+          su composición interna (materia prima, personal, energía o maquinaria) no está desagregada en la fuente. Las tarifas de máquina se interpretan como cargos separados por uso: su independencia del costo unitario es un supuesto académico pendiente de validación empresarial. No se agregan materiales ni salarios inventados.
         </p>
       </section>
 
@@ -210,10 +210,11 @@ export function ModelModule({ onNavigate }: { onNavigate: (id: string) => void }
             <Equation>
               <span>{variable("U", "pt")} = min<sub>m ∈ Mₚ</sub></span>
               <span className={styles.fraction}>
-                <span>{variable("R", "mt", "ef")} + {variable("O", "mt", "ef")} − {variable("τ", undefined, "leg")}</span>
+                <span>max(0, {variable("R", "mt", "ef")} + {variable("O", "mt", "ef")} − {variable("τ", undefined, "leg")})</span>
                 <span>{variable("a", "pm")}</span>
               </span>
             </Equation>
+            <p>El numerador se mide en segundos y a<sub>pm</sub> en s/m: U<sub>pt</sub> queda en metros. La protección max(0, …) coincide con Pyomo.</p>
           </article>
 
           <article className={styles.rule}>
@@ -269,6 +270,7 @@ export function ModelModule({ onNavigate }: { onNavigate: (id: string) => void }
 
       <section className={`${shared.section} ${styles.scope}`} aria-labelledby="model-scope">
         <h2 id="model-scope">Del plan de producción a la simulación</h2>
+        <p>Repetir la capacidad del primer periodo y usar una ventana de 210 h/mes son supuestos del escenario académico, no mediciones acreditadas de capacidad instalada ni un calendario laboral observado. El setup, las tasas de parada y las reparaciones son parámetros de escenario; la penalización opcional expresa un costo o preferencia configurada y no un margen perdido demostrado.</p>
         <p>El 05 comprueba con el motor del 3D que la secuencia de cada mes termine dentro de 210 h. Guarda la secuencia con sus costos efectivos y compara el objetivo del plan con la cota superior del modelo para certificar el máximo cuando coinciden.</p>
         <nav className={shared.actions} aria-label="Análisis del plan">
           <button type="button" onClick={() => onNavigate("before-after")}><Scale size={16} aria-hidden="true" /> Antes vs. Ahora y escenarios (05B)</button>
