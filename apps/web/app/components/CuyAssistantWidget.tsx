@@ -13,8 +13,8 @@ type CuyMessage = {
 };
 
 const defaultSuggestions = [
-  "¿De qué trata la empresa y cómo se optimiza?",
-  "¿Qué variables usa el modelo IO-1?",
+  "¿De qué trata este software y qué módulos tiene?",
+  "¿De qué va el negocio, qué variables usamos y cómo se optimiza?",
   "Analiza el Excel activo completo",
   "¿Por qué maximizar margen y no minimizar costos?",
 ];
@@ -40,6 +40,7 @@ export function CuyAssistantWidget({ activeModule }: { activeModule: string }) {
   const [open, setOpen] = useState(false);
   const [showTeaser, setShowTeaser] = useState(true);
   const [datasetFilename, setDatasetFilename] = useState<string | null>(null);
+  const [engineBadge, setEngineBadge] = useState<string>("RAG · Software + Excel");
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -61,6 +62,19 @@ export function CuyAssistantWidget({ activeModule }: { activeModule: string }) {
     void launcherVideoRef.current?.play().catch(() => {});
     if (open) {
       void headerVideoRef.current?.play().catch(() => {});
+      authenticatedFetch(`${api}/settings/assistant`, { cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (!data) return;
+          if (data.active_engine === "gemini-rag") {
+            setEngineBadge(`Gemini (${data.gemini_model ?? "2.5-flash"}) + RAG`);
+          } else if (data.active_engine === "openrouter-rag") {
+            setEngineBadge("OpenRouter + RAG");
+          } else {
+            setEngineBadge("RAG Local (sin clave Gemini)");
+          }
+        })
+        .catch(() => {});
     }
   }, [open]);
 
@@ -96,6 +110,13 @@ export function CuyAssistantWidget({ activeModule }: { activeModule: string }) {
       }
       if (payload.dataset_filename) {
         setDatasetFilename(String(payload.dataset_filename));
+      }
+      if (payload.engine === "gemini-rag") {
+        setEngineBadge("Gemini + RAG");
+      } else if (payload.engine === "openrouter-rag") {
+        setEngineBadge("OpenRouter + RAG");
+      } else if (payload.engine === "local-rag") {
+        setEngineBadge("RAG Local");
       }
       setMessages((curr) => [
         ...curr,
@@ -147,7 +168,7 @@ export function CuyAssistantWidget({ activeModule }: { activeModule: string }) {
               <div>
                 <strong>Kusky · Asistente IO</strong>
                 <span className="cuy-dataset-badge">
-                  <Sparkles size={11} /> {datasetFilename ?? "Conectado al Excel activo"}
+                  <Sparkles size={11} /> {engineBadge}{datasetFilename ? ` · ${datasetFilename}` : ""}
                 </span>
               </div>
             </div>

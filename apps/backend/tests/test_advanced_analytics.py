@@ -340,6 +340,64 @@ def test_before_after_stochastic_inventory_and_maintenance_services() -> None:
             assert "y_pt" in complex_data["answer"]
             assert "HiGHS" in complex_data["answer"]
             assert "MILP" in complex_data["answer"]
+            assert complex_data["engine"] in ("gemini-rag", "openrouter-rag", "local-rag")
+            assert len(complex_data["rag_sources"]) >= 1
+
+            cuy_sw_status, cuy_sw_body = _asgi_post(
+                cuy_ep,
+                {
+                    "question": "¿De qué trata este software y qué módulos tiene?",
+                    "active_module": "context",
+                },
+                token,
+            )
+            assert cuy_sw_status == 200
+            sw_data = json.loads(cuy_sw_body.decode())
+            assert "OptiFactory" in sw_data["answer"]
+            assert "Módulo" in sw_data["answer"] or "módulo" in sw_data["answer"].lower()
+            assert len(sw_data["rag_sources"]) >= 1
+
+            cuy_roles_status, cuy_roles_body = _asgi_post(
+                cuy_ep,
+                {
+                    "question": "¿Cómo funcionan los roles, reportes PDF y el módulo 04 de costos?",
+                    "active_module": "reports",
+                },
+                token,
+            )
+            assert cuy_roles_status == 200
+            roles_data = json.loads(cuy_roles_body.decode())
+            assert "PDF" in roles_data["answer"] or "pdf" in roles_data["answer"].lower()
+
+            # Single-module precision: asking about Module 04 must explain ONLY Module 04, not dump all 14 modules
+            cuy_m4_status, cuy_m4_body = _asgi_post(
+                cuy_ep,
+                {"question": "¿Qué hace el módulo 04?", "active_module": "costs"},
+                token,
+            )
+            assert cuy_m4_status == 200
+            m4_data = json.loads(cuy_m4_body.decode())
+            assert "Módulo 04" in m4_data["answer"]
+            assert "Módulo 09" not in m4_data["answer"]
+            assert "Módulo 10" not in m4_data["answer"]
+
+            # Contextual "este módulo" resolves to active_module only
+            cuy_ctx_status, cuy_ctx_body = _asgi_post(
+                cuy_ep,
+                {"question": "¿Para qué sirve este módulo?", "active_module": "inventory"},
+                token,
+            )
+            assert cuy_ctx_status == 200
+            ctx_data = json.loads(cuy_ctx_body.decode())
+            assert "Módulo 07" in ctx_data["answer"]
+            assert "Módulo 09" not in ctx_data["answer"]
+
+            # 11. Assistant Gemini/RAG config endpoint
+            cfg_status, cfg_body = _asgi_get("/api/v1/settings/assistant", token)
+            assert cfg_status == 200
+            cfg_data = json.loads(cfg_body.decode())
+            assert cfg_data["rag_chunks_indexed"] >= 10
+            assert cfg_data["active_engine"] in ("gemini-rag", "openrouter-rag", "local-rag")
         finally:
             app.dependency_overrides.clear()
     finally:
