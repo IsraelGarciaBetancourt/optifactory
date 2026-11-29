@@ -40,7 +40,7 @@ button, a { font:inherit; } button { cursor:pointer; }
 .resource-browser { align-items:start; display:grid; gap:14px; grid-template-columns:250px minmax(0,1fr); margin-top:12px; }.resource-list-panel,.resource-detail-panel,.capacity-panel { background:#fff; border:1px solid #e2e8f0; border-radius:12px; min-width:0; }.resource-list-panel { overflow:hidden; }.resource-list-heading { align-items:center; background:#f7f9fc; border-bottom:1px solid #e8edf3; display:flex; justify-content:space-between; padding:12px 13px; }.resource-list-heading span { color:#8290a2; font-size:9px; text-transform:uppercase; }.resource-list-heading strong { color:#506178; font-size:9px; }.resource-list { max-height:665px; overflow:auto; padding:6px; }.resource-list button { align-items:center; background:transparent; border:1px solid transparent; border-radius:8px; color:#415269; display:grid; gap:9px; grid-template-columns:34px 1fr 16px; padding:9px; text-align:left; width:100%; }.resource-list button:hover { background:#f5f8fc; }.resource-list button.selected { background:#edf4ff; border-color:#c9daf6; color:#25589f; }.resource-list button>svg { color:#9aa8b9; }.resource-list button strong,.resource-list button small { display:block; }.resource-list button strong { font-size:10px; }.resource-list button small { color:#8593a5; font-size:8px; margin-top:3px; }.resource-code { align-items:center; background:#dff4ee; border-radius:7px; color:#087c69; display:flex; font-size:12px; font-weight:800; height:32px; justify-content:center; width:32px; }.resource-code.machine { background:#e7effc; color:#3768a8; }.list-empty { color:#8a97a8; font-size:10px; padding:18px 10px; text-align:center; }
 .resource-detail-panel { min-height:465px; padding:19px; }.resource-detail-heading { align-items:center; display:flex; gap:16px; justify-content:space-between; }.resource-detail-heading h2 { color:#263951; font-size:19px; margin:4px 0 0; }.resource-detail-heading>span { align-items:center; background:#e8f8f3; border-radius:99px; color:#087c69; display:flex; font-size:9px; font-weight:700; gap:5px; padding:6px 8px; }.detail-block { border-top:1px solid #e9edf2; margin-top:18px; padding-top:17px; }.detail-block-heading { align-items:center; display:flex; justify-content:space-between; }.detail-block-heading>div { align-items:center; color:#3f72b4; display:flex; gap:9px; }.detail-block-heading strong,.detail-block-heading small { display:block; }.detail-block-heading strong { color:#3b4d64; font-size:11px; }.detail-block-heading small { color:#8b97a7; font-size:8px; margin-top:2px; }.detail-block-heading b { background:#f0f3f7; border-radius:99px; color:#65758a; font-size:8px; padding:5px 7px; }
 .route-flow { align-items:center; display:flex; flex-wrap:wrap; gap:7px; margin-top:14px; }.route-step-wrap { align-items:center; display:flex; gap:7px; }.route-step-wrap>svg { color:#a2aec0; }.route-step { background:#f4f8ff; border:1px solid #dbe7f8; border-radius:8px; min-width:80px; padding:9px 10px; }.route-step small,.route-step strong { display:block; }.route-step small { color:#8695a9; font-size:8px; }.route-step strong { color:#315f9c; font-size:10px; margin-top:3px; }
-.resource-table { border:1px solid #e4e9f0; border-radius:8px; margin-top:13px; overflow:auto; }.resource-table table { border-collapse:collapse; font-size:10px; min-width:100%; white-space:nowrap; }.resource-table th { background:#f6f8fb; color:#596a80; font-size:9px; text-align:left; }.resource-table td,.resource-table th { border-bottom:1px solid #edf1f5; padding:9px 11px; }.resource-table td { color:#5d6c7f; }.resource-table tr:last-child td { border-bottom:0; }.resource-table.compact { max-height:285px; }.table-code { background:#eaf1fc; border-radius:5px; color:#37639d; display:inline-block; font-weight:700; padding:4px 7px; }.unknown-unit { background:#fff5da; border-radius:99px; color:#806018; display:inline-block; font-size:8px; padding:4px 6px; }
+.resource-table { border:1px solid #e4e9f0; border-radius:8px; margin-top:13px; overflow:auto; }.resource-table table { border-collapse:collapse; font-size:10px; min-width:100%; white-space:nowrap; }.resource-table th { background:#f6f8fb; color:#596a80; font-size:9px; text-align:left; }.resource-table td,.resource-table th { border-bottom:1px solid #edf1f5; padding:9px 11px; }.resource-table td { color:#5d6c7f; }.resource-table tr:last-child td { border-bottom:0; }.resource-table.compact { max-height:285px; }.table-code { background:#eaf1fc; border-radius:5px; color:#37639d; display:inline-block; font-weight:700; padding:4px 7px; }
 .machine-summary { display:grid; gap:9px; grid-template-columns:repeat(3,1fr); margin-top:17px; }.machine-summary article { background:#f6f9fd; border:1px solid #e4eaf2; border-radius:9px; padding:12px; }.machine-summary small,.machine-summary span { color:#8290a2; display:block; font-size:8px; }.machine-summary strong { color:#2d4565; display:block; font-size:17px; margin:6px 0 3px; }.machine-products { display:grid; gap:8px; grid-template-columns:repeat(3,1fr); margin-top:13px; }.machine-products article { align-items:center; background:#f8fafc; border:1px solid #e7ebf1; border-radius:8px; display:flex; gap:10px; padding:9px; }.machine-products article>span { align-items:center; background:#dff4ee; border-radius:6px; color:#087c69; display:flex; font-size:10px; font-weight:800; height:29px; justify-content:center; width:29px; }.machine-products small,.machine-products strong { display:block; }.machine-products small { color:#8794a5; font-size:8px; }.machine-products strong { color:#405169; font-size:10px; margin-top:3px; }.detail-empty { align-items:center; color:#8795a7; display:flex; flex-direction:column; gap:10px; justify-content:center; min-height:400px; }.detail-empty strong { font-size:11px; }
 .capacity-panel { margin-top:12px; padding:20px; }.capacity-heading { align-items:flex-start; display:flex; gap:20px; justify-content:space-between; }.capacity-heading h2 { color:#2c3e56; font-size:18px; margin:4px 0 6px; }.capacity-heading p:not(.eyebrow) { color:#7d8999; font-size:10px; margin:0; }.capacity-heading label { color:#66778c; font-size:9px; font-weight:700; }.capacity-heading select { background:#fff; border:1px solid #d7e0ea; border-radius:7px; color:#42546b; display:block; font-size:10px; margin-top:5px; min-width:150px; outline:0; padding:8px 28px 8px 9px; }.capacity-summary { display:grid; gap:9px; grid-template-columns:repeat(4,1fr); margin-top:17px; }.capacity-summary article { background:#f7f9fc; border:1px solid #e5eaf1; border-radius:9px; padding:11px 12px; }.capacity-summary small { color:#8290a2; display:block; font-size:8px; }.capacity-summary strong { color:#2f4665; display:block; font-size:15px; margin-top:5px; }.capacity-table { max-height:490px; }.capacity-bar { background:#edf1f5; border-radius:99px; display:flex; height:8px; min-width:170px; overflow:hidden; }.capacity-bar span { display:block; height:100%; }.capacity-bar .regular,.capacity-legend i.regular { background:#3478dd; }.capacity-bar .overtime,.capacity-legend i.overtime { background:#35bea9; }.capacity-legend { align-items:center; color:#64748a; display:flex; font-size:9px; gap:14px; margin-top:10px; }.capacity-legend span { align-items:center; display:flex; gap:5px; }.capacity-legend i { border-radius:50%; display:block; height:7px; width:7px; }.capacity-legend small { color:#98a3b2; margin-left:auto; }
 .data-caveat { align-items:flex-start; background:#fffbef; border:1px solid #ead9a8; border-radius:10px; color:#94701c; display:flex; gap:10px; margin-top:13px; padding:12px 14px; }.data-caveat svg { flex:none; }.data-caveat strong { color:#735719; display:block; font-size:10px; }.data-caveat p { color:#806d3c; font-size:9px; line-height:1.5; margin:3px 0 0; }
@@ -51,16 +51,16 @@ button, a { font:inherit; } button { cursor:pointer; }
 
 /* Módulo 03: demanda y ventas */
 .resource-metric-icon.commercial { background:#e8f8f3; color:#078a75; }.commercial-panel { background:#fff; border:1px solid #e2e8f0; border-radius:12px; margin-top:12px; min-width:0; padding:20px; }.commercial-heading h2 { color:#2b3d55; font-size:18px; margin:4px 0 6px; }.commercial-heading>div>p:last-child { color:#7d8999; font-size:10px; line-height:1.5; margin:0; }.commercial-filters { align-items:end; background:#f7f9fc; border:1px solid #e5eaf1; border-radius:9px; display:grid; gap:10px; grid-template-columns:repeat(3,minmax(130px,210px)); margin-top:16px; padding:12px; }.commercial-filters label { color:#66778c; font-size:9px; font-weight:700; }.commercial-filters select { background:#fff; border:1px solid #d7e0ea; border-radius:7px; color:#42546b; display:block; font-size:10px; margin-top:5px; outline:0; padding:8px 26px 8px 9px; width:100%; }
-.commercial-summary,.probability-totals { display:grid; gap:9px; grid-template-columns:repeat(3,1fr); margin-top:14px; }.commercial-summary article,.probability-totals article { background:#f7fafc; border:1px solid #e5eaf1; border-radius:9px; padding:12px; }.commercial-summary small,.commercial-summary span,.probability-totals small,.probability-totals span { color:#8290a2; display:block; font-size:8px; }.commercial-summary strong,.probability-totals strong { color:#294563; display:block; font-size:16px; margin:6px 0 3px; }.probability-totals strong.warning { color:#ae7420; }.commercial-chart { border:1px solid #e7ebf1; border-radius:9px; height:300px; margin-top:14px; padding:10px 5px 2px; }.commercial-table { max-height:340px; }.commercial-table td:first-child { color:#365f96; font-weight:700; }.commercial-caveat { background:#fff8e8; border-color:#ead09a; }
+.commercial-summary,.probability-totals { display:grid; gap:9px; grid-template-columns:repeat(3,1fr); margin-top:14px; }.commercial-summary article,.probability-totals article { background:#f7fafc; border:1px solid #e5eaf1; border-radius:9px; padding:12px; }.commercial-summary small,.commercial-summary span,.probability-totals small,.probability-totals span { color:#8290a2; display:block; font-size:8px; }.commercial-summary strong,.probability-totals strong { color:#294563; display:block; font-size:16px; margin:6px 0 3px; }.probability-totals strong.warning { color:#ae7420; }.commercial-chart { border:1px solid #e7ebf1; border-radius:9px; height:300px; margin-top:14px; padding:10px 5px 2px; }.commercial-table { max-height:340px; }.commercial-table td:first-child { color:#365f96; font-weight:700; }
 .scenario-grid { display:grid; gap:9px; grid-template-columns:repeat(3,1fr); margin-top:15px; }.scenario-grid article { background:#fbfcfe; border:1px solid #e5eaf1; border-radius:9px; padding:12px; }.scenario-grid article>div:first-child { align-items:center; color:#586a80; display:flex; font-size:9px; justify-content:space-between; }.scenario-grid article>div:first-child strong { color:#2e5f9c; font-size:12px; }.scenario-grid small { color:#8290a2; display:block; font-size:8px; margin-top:6px; }.probability-track { background:#e8edf3; border-radius:99px; height:7px; margin-top:9px; overflow:hidden; }.probability-track span { background:linear-gradient(90deg,#3377d8,#35bea9); border-radius:99px; display:block; height:100%; }.commercial-split { display:grid; gap:14px; grid-template-columns:minmax(0,1.1fr) minmax(260px,.9fr); margin-top:17px; }.commercial-split>section { border-top:1px solid #e9edf2; min-width:0; padding-top:16px; }.commercial-subheading { align-items:center; color:#3972b5; display:flex; gap:9px; }.commercial-subheading strong,.commercial-subheading small { display:block; }.commercial-subheading strong { color:#3c4e65; font-size:11px; }.commercial-subheading small { color:#8996a6; font-size:8px; margin-top:2px; }.association-list { display:grid; gap:7px; margin-top:13px; }.association-list article { align-items:center; background:#f8fafc; border:1px solid #e6ebf1; border-radius:8px; display:flex; gap:10px; padding:10px; }.association-list article>span { align-items:center; background:#e6f0fd; border-radius:7px; color:#32639f; display:flex; flex:none; font-size:10px; font-weight:800; height:31px; justify-content:center; min-width:38px; padding:0 6px; }.association-list strong,.association-list small { display:block; }.association-list strong { color:#42536a; font-size:10px; }.association-list small { color:#8390a1; font-size:8px; line-height:1.45; margin-top:3px; }
 @media (max-width:900px) { .commercial-split { grid-template-columns:1fr; }.scenario-grid { grid-template-columns:repeat(2,1fr); } }
 @media (max-width:620px) { .commercial-panel { padding:15px; }.commercial-filters { grid-template-columns:1fr; }.commercial-summary,.probability-totals,.scenario-grid { grid-template-columns:1fr; }.commercial-chart { height:260px; }.commercial-table table { min-width:520px; } }
 
 /* Módulo 04: costos y rentabilidad modelada */
-.currency-assumption { align-items:center; background:#f0f7ff; border:1px solid #cfe0f5; border-radius:10px; color:#3470b7; display:grid; gap:10px; grid-template-columns:22px 1fr auto; margin-top:12px; padding:12px 14px; }.currency-assumption strong { color:#2f547f; display:block; font-size:10px; }.currency-assumption p { color:#6f8299; font-size:9px; line-height:1.45; margin:3px 0 0; }.currency-assumption>span { background:#fff; border:1px solid #cad9eb; border-radius:99px; color:#53759b; font-size:8px; font-weight:700; padding:5px 7px; }.resource-metric-icon.economic { background:#edf7ec; color:#318046; }.economic-panel { background:#fff; border:1px solid #e2e8f0; border-radius:12px; margin-top:12px; min-width:0; padding:20px; }.economic-summary { display:grid; gap:9px; grid-template-columns:repeat(3,1fr); margin-top:14px; }.economic-summary article { background:#f7fafc; border:1px solid #e5eaf1; border-radius:9px; padding:12px; }.economic-summary small,.economic-summary span { color:#8290a2; display:block; font-size:8px; }.economic-summary strong { color:#294563; display:block; font-size:16px; margin:6px 0 3px; }.positive-value { color:#087e69!important; }.negative-value { color:#b2483c!important; }.contract-economic-filters { grid-template-columns:repeat(4,minmax(130px,1fr)); }.economic-chart { background:#fcfdff; }.economic-table td:nth-child(n+3) { font-variant-numeric:tabular-nums; }.economic-status { border-radius:99px; display:inline-block; font-size:8px; font-weight:700; padding:4px 7px; }.economic-status.positive { background:#e5f8f2; color:#087c69; }.economic-status.negative { background:#ffeae7; color:#ad4438; }.economic-footnote { color:#7e8b9c; font-size:9px; line-height:1.5; margin:10px 2px 0; }
-.cost-parameter-grid { display:grid; gap:16px; grid-template-columns:minmax(0,1fr) minmax(330px,.9fr); margin-top:17px; }.cost-parameter-grid>section { min-width:0; }.cost-section-heading { align-items:center; color:#3972b5; display:flex; gap:9px; }.cost-section-heading strong,.cost-section-heading small { display:block; }.cost-section-heading strong { color:#3c4e65; font-size:11px; }.cost-section-heading small { color:#8996a6; font-size:8px; margin-top:2px; }.product-cost-grid { display:grid; gap:7px; grid-template-columns:repeat(2,1fr); margin-top:12px; }.product-cost-grid article { align-items:center; background:#f8fafc; border:1px solid #e6ebf1; border-radius:8px; display:flex; gap:10px; padding:10px; }.product-cost-grid article>span { align-items:center; background:#e3f5ef; border-radius:7px; color:#087c69; display:flex; flex:none; font-size:11px; font-weight:800; height:34px; justify-content:center; width:34px; }.product-cost-grid small,.product-cost-grid strong { display:block; }.product-cost-grid small { color:#8693a4; font-size:8px; }.product-cost-grid strong { color:#34506e; font-size:12px; margin-top:3px; }.product-cost-grid p { color:#7f8d9e; font-size:8px; line-height:1.4; margin:4px 0 0; }.machine-cost-table { max-height:310px; }.holding-parameter { align-items:center; background:#eef8f4; border:1px solid #cfe7de; border-radius:9px; color:#14826e; display:flex; gap:12px; margin-top:17px; padding:13px; }.holding-parameter small,.holding-parameter strong { display:block; }.holding-parameter small { color:#6f8c84; font-size:8px; }.holding-parameter strong { color:#176b5c; font-size:16px; margin:3px 0; }.holding-parameter p { color:#69847d; font-size:8px; margin:0; }.cost-boundary { align-items:flex-start; background:#fff8e8; border:1px solid #ead09a; border-radius:8px; color:#956b13; display:flex; gap:9px; margin-top:12px; padding:11px 12px; }.cost-boundary svg { flex:none; }.cost-boundary p { font-size:9px; line-height:1.5; margin:0; }.economic-caveat { background:#fff4ed; border-color:#efcbb8; }.economic-caveat strong { color:#884a2c; }.economic-caveat p { color:#8b624f; }
+.resource-metric-icon.economic { background:#edf7ec; color:#318046; }.economic-panel { background:#fff; border:1px solid #e2e8f0; border-radius:12px; margin-top:12px; min-width:0; padding:20px; }.economic-summary { display:grid; gap:9px; grid-template-columns:repeat(3,1fr); margin-top:14px; }.economic-summary article { background:#f7fafc; border:1px solid #e5eaf1; border-radius:9px; padding:12px; }.economic-summary small,.economic-summary span { color:#8290a2; display:block; font-size:8px; }.economic-summary strong { color:#294563; display:block; font-size:16px; margin:6px 0 3px; }.positive-value { color:#087e69!important; }.negative-value { color:#b2483c!important; }.contract-economic-filters { grid-template-columns:repeat(4,minmax(130px,1fr)); }.economic-chart { background:#fcfdff; }.economic-table td:nth-child(n+3) { font-variant-numeric:tabular-nums; }.economic-status { border-radius:99px; display:inline-block; font-size:8px; font-weight:700; padding:4px 7px; }.economic-status.positive { background:#e5f8f2; color:#087c69; }.economic-status.negative { background:#ffeae7; color:#ad4438; }
+.cost-parameter-grid { display:grid; gap:16px; grid-template-columns:minmax(0,1fr) minmax(330px,.9fr); margin-top:17px; }.cost-parameter-grid>section { min-width:0; }.cost-section-heading { align-items:center; color:#3972b5; display:flex; gap:9px; }.cost-section-heading strong,.cost-section-heading small { display:block; }.cost-section-heading strong { color:#3c4e65; font-size:11px; }.cost-section-heading small { color:#8996a6; font-size:8px; margin-top:2px; }.product-cost-grid { display:grid; gap:7px; grid-template-columns:repeat(2,1fr); margin-top:12px; }.product-cost-grid article { align-items:center; background:#f8fafc; border:1px solid #e6ebf1; border-radius:8px; display:flex; gap:10px; padding:10px; }.product-cost-grid article>span { align-items:center; background:#e3f5ef; border-radius:7px; color:#087c69; display:flex; flex:none; font-size:11px; font-weight:800; height:34px; justify-content:center; width:34px; }.product-cost-grid small,.product-cost-grid strong { display:block; }.product-cost-grid small { color:#8693a4; font-size:8px; }.product-cost-grid strong { color:#34506e; font-size:12px; margin-top:3px; }.product-cost-grid p { color:#7f8d9e; font-size:8px; line-height:1.4; margin:4px 0 0; }.machine-cost-table { max-height:310px; }.holding-parameter { align-items:center; background:#eef8f4; border:1px solid #cfe7de; border-radius:9px; color:#14826e; display:flex; gap:12px; margin-top:17px; padding:13px; }.holding-parameter small,.holding-parameter strong { display:block; }.holding-parameter small { color:#6f8c84; font-size:8px; }.holding-parameter strong { color:#176b5c; font-size:16px; margin:3px 0; }.holding-parameter p { color:#69847d; font-size:8px; margin:0; }
 @media (max-width:1050px) { .contract-economic-filters { grid-template-columns:repeat(2,1fr); }.cost-parameter-grid { grid-template-columns:1fr; } }
-@media (max-width:620px) { .currency-assumption { align-items:flex-start; grid-template-columns:22px 1fr; }.currency-assumption>span { grid-column:1 / -1; justify-self:start; }.economic-panel { padding:15px; }.economic-summary { grid-template-columns:1fr; }.contract-economic-filters { grid-template-columns:1fr; }.product-cost-grid { grid-template-columns:1fr; }.economic-table table { min-width:720px; } }
+@media (max-width:620px) { .economic-panel { padding:15px; }.economic-summary { grid-template-columns:1fr; }.contract-economic-filters { grid-template-columns:1fr; }.product-cost-grid { grid-template-columns:1fr; }.economic-table table { min-width:720px; } }
 
 /* Módulo 05: optimización de producción */
 .optimization-config { align-items:stretch; background:linear-gradient(135deg,#172d4b,#21446e); border-radius:13px; color:#fff; display:grid; gap:24px; grid-template-columns:minmax(0,1fr) minmax(430px,.9fr); margin-top:14px; overflow:hidden; padding:23px; }.optimization-config .eyebrow { color:#82a9d5; }.optimization-config h2 { font-size:20px; letter-spacing:-.4px; margin:5px 0 7px; }.optimization-config-copy>p:last-of-type { color:#b9cbe0; font-size:10px; line-height:1.5; margin:0; max-width:560px; }.optimization-rules { display:flex; flex-wrap:wrap; gap:7px; margin-top:16px; }.optimization-rules span { align-items:center; background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.1); border-radius:99px; color:#d5e3f3; display:flex; font-size:8px; gap:5px; padding:6px 8px; }.optimization-rules svg { color:#54dacb; }.optimization-controls { align-items:end; background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.1); border-radius:10px; display:grid; gap:9px; grid-template-columns:1fr 1.35fr; padding:13px; }.optimization-controls label { color:#b8cade; font-size:8px; font-weight:700; }.optimization-controls select { background:#fff; border:0; border-radius:7px; color:#334a64; display:block; font-size:9px; margin-top:5px; outline:0; padding:9px 8px; width:100%; }.optimization-run-button { align-items:center; background:#25b49c; border:0; border-radius:8px; color:#fff; display:flex; font-size:10px; font-weight:800; gap:7px; grid-column:1 / -1; justify-content:center; padding:11px; }.optimization-run-button:hover { background:#1fa58f; }.optimization-run-button:disabled { cursor:not-allowed; opacity:.65; }
@@ -72,13 +72,13 @@ button, a { font:inherit; } button { cursor:pointer; }
 @media (max-width:620px) { .optimization-config { padding:17px; }.optimization-controls { grid-template-columns:1fr; }.optimization-run-button { grid-column:auto; }.optimization-assumption,.optimization-run-state { align-items:flex-start; grid-template-columns:20px 1fr; }.optimization-assumption>span,.optimization-run-state>span { grid-column:1 / -1; justify-self:start; }.optimization-panel { padding:15px; }.optimization-chart { height:275px; }.optimization-table table { min-width:760px; } }
 
 /* Módulo 06: planificación de maquinaria */
-.planning-run-selector { align-items:center; background:linear-gradient(135deg,#172d4b,#21446e); border-radius:12px; color:#fff; display:flex; gap:24px; justify-content:space-between; margin-top:13px; padding:17px 19px; }.planning-run-selector .eyebrow { color:#84a9d2; }.planning-run-selector strong,.planning-run-selector small { display:block; }.planning-run-selector>div>strong { font-size:14px; margin-top:5px; }.planning-run-selector>div>small { color:#adc2d9; font-size:8px; margin-top:4px; }.planning-run-selector label { color:#b7c9dc; font-size:8px; font-weight:700; min-width:370px; }.planning-run-selector select,.planning-heading select { background:#fff; border:1px solid #d5deea; border-radius:7px; color:#3c5069; display:block; font-size:9px; margin-top:5px; outline:0; padding:9px 27px 9px 9px; width:100%; }.resource-metric-icon.planning { background:#e5f7f2; color:#128875; }.planning-metrics strong { font-size:17px; }.planning-grid { display:grid; gap:12px; margin-top:12px; }.planning-overview-grid { grid-template-columns:minmax(0,1.55fr) minmax(300px,.65fr); }.planning-panel { background:#fff; border:1px solid #e2e8f0; border-radius:12px; min-width:0; padding:19px; }.planning-heading { align-items:flex-start; display:flex; gap:16px; justify-content:space-between; }.planning-heading h2 { color:#2b3d55; font-size:15px; margin:4px 0 0; }.planning-heading>span { background:#f0f4f9; border-radius:99px; color:#687a91; flex:none; font-size:8px; font-weight:700; padding:5px 8px; }.planning-heading label { color:#68798e; font-size:8px; font-weight:700; min-width:125px; }.planning-chart { height:300px; margin-top:13px; }.bottleneck-list { display:grid; gap:6px; margin-top:13px; max-height:300px; overflow:auto; }.bottleneck-list button { align-items:center; background:#fafbfd; border:1px solid #e8edf3; border-radius:8px; color:#465970; display:grid; gap:8px; grid-template-columns:51px 1fr auto; padding:9px; text-align:left; }.bottleneck-list button:hover { background:#f2f7ff; border-color:#c9d9ee; }.bottleneck-list strong,.bottleneck-list small { display:block; }.bottleneck-list strong { font-size:9px; }.bottleneck-list small { color:#8794a5; font-size:8px; margin-top:3px; }.bottleneck-list b { color:#314b6b; font-size:10px; }.planning-status { border-radius:99px; display:inline-block; font-size:7px; font-weight:800; padding:4px 6px; text-align:center; }.planning-status.critical { background:#ffe8e3; color:#b34336; }.planning-status.high { background:#fff0d8; color:#9d6615; }.planning-status.normal { background:#e6f7f2; color:#087865; }.planning-status.idle { background:#edf1f5; color:#718095; }.period-detail,.machine-detail-panel { margin-top:12px; }.planning-table { max-height:390px; }.planning-table table { min-width:850px; }.planning-table td:nth-child(n+2) { font-variant-numeric:tabular-nums; }.machine-link { background:#eaf1fc; border:0; border-radius:5px; color:#37639d; font-size:9px; font-weight:800; padding:5px 7px; }.machine-planning-summary { display:grid; gap:8px; grid-template-columns:repeat(5,1fr); margin-top:15px; }.machine-planning-summary article { background:#f7fafc; border:1px solid #e6ebf1; border-radius:8px; padding:11px; }.machine-planning-summary small { color:#8391a3; display:block; font-size:8px; }.machine-planning-summary strong { color:#2c4868; display:block; font-size:14px; margin-top:5px; }.machine-planning-grid { display:grid; gap:15px; grid-template-columns:minmax(0,1.35fr) minmax(300px,.65fr); margin-top:15px; }.machine-chart { border:1px solid #e8edf3; border-radius:9px; height:305px; margin-top:0; padding:10px 7px 2px; }.product-loads { min-width:0; }.product-loads-heading { align-items:center; color:#3972b5; display:flex; gap:8px; }.product-loads-heading strong,.product-loads-heading small { display:block; }.product-loads-heading strong { color:#43546a; font-size:10px; }.product-loads-heading small { color:#8996a6; font-size:8px; margin-top:3px; }.product-loads .resource-table { max-height:270px; }.planning-caveat { background:#fff8e8; border-color:#ead09a; }
+.planning-run-selector { align-items:center; background:linear-gradient(135deg,#172d4b,#21446e); border-radius:12px; color:#fff; display:flex; gap:24px; justify-content:space-between; margin-top:13px; padding:17px 19px; }.planning-run-selector .eyebrow { color:#84a9d2; }.planning-run-selector strong,.planning-run-selector small { display:block; }.planning-run-selector>div>strong { font-size:14px; margin-top:5px; }.planning-run-selector>div>small { color:#adc2d9; font-size:8px; margin-top:4px; }.planning-run-selector label { color:#b7c9dc; font-size:8px; font-weight:700; min-width:370px; }.planning-run-selector select,.planning-heading select { background:#fff; border:1px solid #d5deea; border-radius:7px; color:#3c5069; display:block; font-size:9px; margin-top:5px; outline:0; padding:9px 27px 9px 9px; width:100%; }.resource-metric-icon.planning { background:#e5f7f2; color:#128875; }.planning-metrics strong { font-size:17px; }.planning-grid { display:grid; gap:12px; margin-top:12px; }.planning-overview-grid { grid-template-columns:minmax(0,1.55fr) minmax(300px,.65fr); }.planning-panel { background:#fff; border:1px solid #e2e8f0; border-radius:12px; min-width:0; padding:19px; }.planning-heading { align-items:flex-start; display:flex; gap:16px; justify-content:space-between; }.planning-heading h2 { color:#2b3d55; font-size:15px; margin:4px 0 0; }.planning-heading>span { background:#f0f4f9; border-radius:99px; color:#687a91; flex:none; font-size:8px; font-weight:700; padding:5px 8px; }.planning-heading label { color:#68798e; font-size:8px; font-weight:700; min-width:125px; }.planning-chart { height:300px; margin-top:13px; }.bottleneck-list { display:grid; gap:6px; margin-top:13px; max-height:300px; overflow:auto; }.bottleneck-list button { align-items:center; background:#fafbfd; border:1px solid #e8edf3; border-radius:8px; color:#465970; display:grid; gap:8px; grid-template-columns:51px 1fr auto; padding:9px; text-align:left; }.bottleneck-list button:hover { background:#f2f7ff; border-color:#c9d9ee; }.bottleneck-list strong,.bottleneck-list small { display:block; }.bottleneck-list strong { font-size:9px; }.bottleneck-list small { color:#8794a5; font-size:8px; margin-top:3px; }.bottleneck-list b { color:#314b6b; font-size:10px; }.planning-status { border-radius:99px; display:inline-block; font-size:7px; font-weight:800; padding:4px 6px; text-align:center; }.planning-status.critical { background:#ffe8e3; color:#b34336; }.planning-status.high { background:#fff0d8; color:#9d6615; }.planning-status.normal { background:#e6f7f2; color:#087865; }.planning-status.idle { background:#edf1f5; color:#718095; }.period-detail,.machine-detail-panel { margin-top:12px; }.planning-table { max-height:390px; }.planning-table table { min-width:850px; }.planning-table td:nth-child(n+2) { font-variant-numeric:tabular-nums; }.machine-link { background:#eaf1fc; border:0; border-radius:5px; color:#37639d; font-size:9px; font-weight:800; padding:5px 7px; }.machine-planning-summary { display:grid; gap:8px; grid-template-columns:repeat(5,1fr); margin-top:15px; }.machine-planning-summary article { background:#f7fafc; border:1px solid #e6ebf1; border-radius:8px; padding:11px; }.machine-planning-summary small { color:#8391a3; display:block; font-size:8px; }.machine-planning-summary strong { color:#2c4868; display:block; font-size:14px; margin-top:5px; }.machine-planning-grid { display:grid; gap:15px; grid-template-columns:minmax(0,1.35fr) minmax(300px,.65fr); margin-top:15px; }.machine-chart { border:1px solid #e8edf3; border-radius:9px; height:305px; margin-top:0; padding:10px 7px 2px; }.product-loads { min-width:0; }.product-loads-heading { align-items:center; color:#3972b5; display:flex; gap:8px; }.product-loads-heading strong,.product-loads-heading small { display:block; }.product-loads-heading strong { color:#43546a; font-size:10px; }.product-loads-heading small { color:#8996a6; font-size:8px; margin-top:3px; }.product-loads .resource-table { max-height:270px; }
 @media (max-width:1050px) { .planning-overview-grid,.machine-planning-grid { grid-template-columns:1fr; }.machine-planning-summary { grid-template-columns:repeat(3,1fr); } }
 @media (max-width:700px) { .planning-run-selector { align-items:flex-start; flex-direction:column; }.planning-run-selector label { min-width:0; width:100%; }.machine-planning-summary { grid-template-columns:repeat(2,1fr); }.planning-heading { align-items:flex-start; flex-direction:column; }.planning-heading label { width:100%; }.planning-panel { padding:15px; } }
 @media (max-width:480px) { .machine-planning-summary { grid-template-columns:1fr; } }
 
 /* Módulo 07: inventarios */
-.inventory-run-selector { background:linear-gradient(135deg,#183249,#24546a); }.resource-metric-icon.inventory { background:#e8f6f0; color:#168268; }.inventory-metrics strong { font-size:17px; }.inventory-overview-grid { grid-template-columns:minmax(0,1.45fr) minmax(300px,.55fr); }.inventory-chart { height:315px; margin-top:13px; }.inventory-balance-list { display:grid; gap:0; margin-top:13px; }.inventory-balance-list>div { align-items:center; border-bottom:1px solid #edf1f5; color:#6c7d91; display:flex; font-size:9px; justify-content:space-between; padding:11px 2px; }.inventory-balance-list strong { color:#3b526d; font-size:10px; }.inventory-balance-list .inventory-balance-total { background:#eaf7f2; border:0; border-radius:8px; color:#257261; margin-top:10px; padding:12px; }.inventory-balance-total strong { color:#14705e; font-size:15px; }.inventory-balance-note { color:#8290a1; font-size:8px; line-height:1.55; margin:12px 2px 0; }.inventory-products-panel,.inventory-product-detail,.inventory-all-rows { margin-top:12px; }.inventory-product-grid { display:grid; gap:8px; grid-template-columns:repeat(5,1fr); margin-top:14px; }.inventory-product-grid button { align-items:center; background:#fafbfd; border:1px solid #e5eaf1; border-radius:9px; color:#42546a; display:grid; gap:9px; grid-template-columns:34px 1fr; min-width:0; padding:11px; text-align:left; }.inventory-product-grid button:hover,.inventory-product-grid button.selected { background:#f0f8f5; border-color:#afd9cb; }.inventory-product-grid button.selected { box-shadow:0 3px 12px rgba(20,126,102,.08); }.inventory-product-code { align-items:center; background:#dff3ec; border-radius:7px; color:#117a64; display:flex; font-size:12px; font-weight:800; height:34px; justify-content:center; width:34px; }.inventory-product-grid small,.inventory-product-grid strong,.inventory-product-grid p { display:block; }.inventory-product-grid small { color:#8995a5; font-size:8px; }.inventory-product-grid strong { color:#304b69; font-size:14px; margin-top:3px; }.inventory-product-grid p { color:#7f8c9d; font-size:8px; margin:3px 0 0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }.inventory-product-grid .inventory-status { grid-column:1 / -1; justify-self:start; }.inventory-status { border-radius:99px; display:inline-block; font-size:7px; font-weight:800; padding:4px 7px; }.inventory-status.carried { background:#e4f6ef; color:#137660; }.inventory-status.zero { background:#edf1f5; color:#68788c; }.inventory-status.imbalance { background:#ffe8e3; color:#b34336; }.inventory-product-summary { grid-template-columns:repeat(5,1fr); }.inventory-product-chart { border:1px solid #e7ecf2; border-radius:9px; height:310px; margin-top:14px; padding:10px 6px 2px; }.inventory-detail-table { max-height:430px; }.inventory-detail-table table { min-width:940px; }.inventory-detail-table td:nth-child(n+2) { font-variant-numeric:tabular-nums; }.inventory-caveat { background:#fff7e9; border-color:#ead09a; }
+.inventory-run-selector { background:linear-gradient(135deg,#183249,#24546a); }.resource-metric-icon.inventory { background:#e8f6f0; color:#168268; }.inventory-metrics strong { font-size:17px; }.inventory-overview-grid { grid-template-columns:minmax(0,1.45fr) minmax(300px,.55fr); }.inventory-chart { height:315px; margin-top:13px; }.inventory-balance-list { display:grid; gap:0; margin-top:13px; }.inventory-balance-list>div { align-items:center; border-bottom:1px solid #edf1f5; color:#6c7d91; display:flex; font-size:9px; justify-content:space-between; padding:11px 2px; }.inventory-balance-list strong { color:#3b526d; font-size:10px; }.inventory-balance-list .inventory-balance-total { background:#eaf7f2; border:0; border-radius:8px; color:#257261; margin-top:10px; padding:12px; }.inventory-balance-total strong { color:#14705e; font-size:15px; }.inventory-balance-note { color:#8290a1; font-size:8px; line-height:1.55; margin:12px 2px 0; }.inventory-products-panel,.inventory-product-detail,.inventory-all-rows { margin-top:12px; }.inventory-product-grid { display:grid; gap:8px; grid-template-columns:repeat(5,1fr); margin-top:14px; }.inventory-product-grid button { align-items:center; background:#fafbfd; border:1px solid #e5eaf1; border-radius:9px; color:#42546a; display:grid; gap:9px; grid-template-columns:34px 1fr; min-width:0; padding:11px; text-align:left; }.inventory-product-grid button:hover,.inventory-product-grid button.selected { background:#f0f8f5; border-color:#afd9cb; }.inventory-product-grid button.selected { box-shadow:0 3px 12px rgba(20,126,102,.08); }.inventory-product-code { align-items:center; background:#dff3ec; border-radius:7px; color:#117a64; display:flex; font-size:12px; font-weight:800; height:34px; justify-content:center; width:34px; }.inventory-product-grid small,.inventory-product-grid strong,.inventory-product-grid p { display:block; }.inventory-product-grid small { color:#8995a5; font-size:8px; }.inventory-product-grid strong { color:#304b69; font-size:14px; margin-top:3px; }.inventory-product-grid p { color:#7f8c9d; font-size:8px; margin:3px 0 0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }.inventory-product-grid .inventory-status { grid-column:1 / -1; justify-self:start; }.inventory-status { border-radius:99px; display:inline-block; font-size:7px; font-weight:800; padding:4px 7px; }.inventory-status.carried { background:#e4f6ef; color:#137660; }.inventory-status.zero { background:#edf1f5; color:#68788c; }.inventory-status.imbalance { background:#ffe8e3; color:#b34336; }.inventory-product-summary { grid-template-columns:repeat(5,1fr); }.inventory-product-chart { border:1px solid #e7ecf2; border-radius:9px; height:310px; margin-top:14px; padding:10px 6px 2px; }.inventory-detail-table { max-height:430px; }.inventory-detail-table table { min-width:940px; }.inventory-detail-table td:nth-child(n+2) { font-variant-numeric:tabular-nums; }
 @media (max-width:1100px) { .inventory-product-grid { grid-template-columns:repeat(3,1fr); }.inventory-overview-grid { grid-template-columns:1fr; } }
 @media (max-width:700px) { .inventory-product-grid { grid-template-columns:repeat(2,1fr); }.inventory-product-summary { grid-template-columns:repeat(2,1fr); }.inventory-chart,.inventory-product-chart { height:275px; } }
 @media (max-width:480px) { .inventory-product-grid,.inventory-product-summary { grid-template-columns:1fr; } }
@@ -174,10 +174,11 @@ button, a { font:inherit; } button { cursor:pointer; }
   .login-form-header h2 { font-size:22px; }
 }
 
-
 .scenario-inputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin: 16px 0; }
 .scenario-inputs label { display: flex; flex-direction: column; gap: 5px; color: #344a63; font-size: 12px; font-weight: 600; }
 .scenario-inputs input { border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px; color: #273b52; }
+.project-unit-values dt { color: #465c73; font-size: 13px; }
+.project-unit-values dd { color: #273b52; margin: 4px 0 0; font-size: 15px; font-weight: 600; }
 
 .factory-controls { display:flex; flex-wrap:wrap; gap:16px; margin:12px 0; }
 .factory-controls label { display:flex; flex-direction:column; gap:5px; font-size:12px; }
@@ -236,19 +237,10 @@ button, a { font:inherit; } button { cursor:pointer; }
 .factory-sim-advanced summary { color:#376d78; cursor:pointer; font-size:12px; font-weight:700; }
 .factory-sim-advanced[open] summary { margin-bottom:8px; }
 
-/* Guía de lectura del análisis económico */
-.economic-guide { background: #f0f7ff; border: 1px solid #c9dff7; border-radius: 16px; padding: 20px 24px; color: #24415f; display: grid; gap: 12px; }
-.economic-guide strong { color: #173957; font-size: 1rem; }
-.economic-guide p { margin: 5px 0 0; line-height: 1.55; font-size: .9rem; }
-.economic-formula { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.economic-formula span { background: white; border: 1px solid #d4e5f5; border-radius: 9px; padding: 8px 12px; font-size: .85rem; font-weight: 600; }
-.economic-formula b { color: #3478dd; }
-@media (max-width: 600px) { .economic-guide { padding: 16px; } .economic-formula { gap: 6px; } .economic-formula span { padding: 6px 8px; } }
-
 .cost-explainer-section { margin-top: 24px; padding: 20px; border: 1px solid #e0e8f2; border-radius: 12px; background: #fbfcfe; }
 .cost-explainer-section h3 { margin: 0 0 8px; color: #263e5d; font-size: 1rem; }
 .cost-explainer-section > p { margin: 0 0 16px; color: #526780; line-height: 1.6; font-size: .9rem; }
-.cost-explainer-section .cost-example { background: #edf5ff; border-radius: 8px; padding: 12px 14px; color: #294c70; }
+
 .cost-explainer-section .product-cost-grid { margin-top: 16px; }
 
 /* Módulo 04: lectura de costos */
@@ -266,12 +258,12 @@ button, a { font:inherit; } button { cursor:pointer; }
 .cost-product-cards dl { border-top: 1px solid #e9eef3; margin: 0; padding-top: 12px; display: grid; gap: 9px; }
 .cost-product-cards dl div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px; font-size: 13px; }
 .cost-product-cards dt { color: #526780; }.cost-product-cards dd { margin: 0; color: #243e59; font-weight: 700; }
-.cost-explainer .cost-example { max-width: none !important; background: #eaf3ff; border-left: 4px solid #4e8cdd; border-radius: 8px; padding: 14px 16px; color: #244b70 !important; }
+
 .cost-explainer .machine-cost-table { max-height: 400px; background: white; }
 .cost-explainer .machine-cost-table table { font-size: 14px; }
 .cost-explainer .machine-cost-table th { font-size: 13px; color: #425b74; }
 .cost-explainer .machine-cost-table td, .cost-explainer .machine-cost-table th { padding: 13px 16px; }
-.cost-explainer .cost-boundary { padding: 16px; margin-top: 24px; }.cost-explainer .cost-boundary p { font-size: 14px; line-height: 1.55; }
+
 @media (max-width: 650px) { .economic-panel.cost-explainer { padding: 18px; } .cost-explainer .cost-explainer-section { padding: 16px; } .cost-product-cards { grid-template-columns: 1fr; } }
 
 /* Optimización: controles y resultados legibles */
@@ -366,7 +358,7 @@ button, a { font:inherit; } button { cursor:pointer; }
 .factory-module .factory-detail-values dt, .factory-module .factory-detail-products, .factory-module .factory-legend span { font-size: 13px; }.factory-module .factory-detail-values dd { font-size: 15px; }.factory-module .factory-utilization strong { font-size: 20px; }.factory-module .factory-utilization span, .factory-module .factory-utilization small { font-size: 13px; }
 .factory-module .factory-machine-buttons strong { font-size: 14px; }.factory-module .factory-machine-buttons span { font-size: 12px; }.factory-next-step { margin-top: 14px; padding: 20px 24px; background: #f0f7ff; border: 1px solid #cbdff3; border-radius: 12px; color: #274b6c; }.factory-next-step strong { font-size: 16px; }.factory-next-step p { margin: 6px 0 0; font-size: 14px; }
 @media (max-width: 700px) { .factory-module .factory-context, .factory-module .factory-sim-setup, .factory-module .factory-sim-dashboard, .factory-module .factory-stage-panel, .factory-module .factory-detail, .factory-module .factory-machine-list { padding: 17px; } }
-.factory-module .factory-lot-summary { background: #edf7f5; border-radius: 8px; color: #285d58; font-size: 14px; line-height: 1.5; margin: 16px 0 0; padding: 12px 14px; }
+
 .factory-material-warning { background: #fff7e8; border: 1px solid #e9c98d; color: #734b13; border-radius: 10px; margin-top: 16px; padding: 14px 16px; font-size: 14px; line-height: 1.5; }.factory-material-warning p { margin: 5px 0 0; }.factory-materials { margin-top: 18px; padding: 16px; background: #f5f9fc; border: 1px solid #dce7ef; border-radius: 10px; }.factory-materials h3 { color: #294962; font-size: 16px; margin: 0 0 6px; }.factory-materials p, .factory-materials small { color: #526780; font-size: 13px; line-height: 1.5; }.factory-materials label { display: grid; gap: 6px; color: #334f69; font-size: 13px; font-weight: 700; max-width: 360px; margin-top: 12px; }.factory-materials input { background: white; border: 1px solid #ccdbe7; border-radius: 8px; padding: 10px; font-size: 14px; }.factory-materials small { font-weight: 400; }
 .factory-materials .factory-material-toggle { display: flex; align-items: center; max-width: none; gap: 10px; margin: 14px 0; }.factory-materials .factory-material-toggle input { width: 18px; height: 18px; accent-color: #168268; flex: none; }
 .factory-mode { border: 0; padding: 0; margin: 20px 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }.factory-mode legend { font-size: 15px; font-weight: 700; color: #263f59; margin-bottom: 10px; }.factory-mode label { display: flex; align-items: flex-start; gap: 10px; padding: 14px; border: 1px solid #cfdfea; border-radius: 10px; background: #f8fbfd; cursor: pointer; }.factory-mode label:has(input:checked) { border-color: #2b9f90; background: #eef9f6; }.factory-mode input { accent-color: #168268; margin-top: 3px; }.factory-mode strong, .factory-mode small { display: block; }.factory-mode strong { color: #274b61; font-size: 14px; }.factory-mode small { color: #526780; font-size: 13px; line-height: 1.5; margin-top: 4px; } @media (max-width: 700px) { .factory-mode { grid-template-columns: 1fr; } }
@@ -460,34 +452,13 @@ body { line-height: 1.5; }
 .module-view .dataset-version button { min-height: 42px; }
 .module-view :is(.resource-state, .admin-empty) { font-size: 14px; padding: 20px; }
 .module-view :is(.resource-state, .admin-empty) :is(p, small) { font-size: 13px; }
-.module-guide { background: #f0f8f7; border: 1px solid #cee4df; border-radius: 14px; padding: 22px 24px; margin: 16px 0 24px; }
-.module-guide-heading { display: flex; gap: 10px; align-items: center; color: #16685f; }
-.module-guide-heading h2 { margin: 0; font-size: 17px; color: #204d4a; }
-.module-guide-heading svg { flex-shrink: 0; }
-.module-guide-steps { list-style: none; padding: 0; margin: 18px 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
-.module-guide-steps li { display: flex; gap: 10px; align-items: flex-start; }
-.module-guide-steps li > span { display: grid; place-items: center; flex: 0 0 26px; height: 26px; border: 1px solid #bdd8d1; border-radius: 50%; color: #24675c; font-size: 12px; font-weight: 700; background: white; }
-.module-guide-steps p { margin: 0; font-size: 13px; color: #355e5c; }
-.module-guide-reading { border-top: 1px solid #cee4df; padding-top: 14px; }
-.module-guide-reading strong { font-size: 13px; color: #204d4a; }
-.module-guide-reading p { margin: 4px 0 0; font-size: 13px; color: #395d5b; max-width: 100ch; }
-.module-guide-bottom { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
-.module-guide-bottom > details { flex: 1 1 230px; }
-.module-guide-bottom summary { cursor: pointer; color: #265e57; font-size: 13px; min-height: 40px; padding-block: 9px; }
-.module-guide-bottom summary svg { display: inline; vertical-align: middle; margin-inline: 4px; }
-.module-guide-bottom dl { margin: 8px 0; }
-.module-guide-bottom dl > div { margin-bottom: 12px; font-size: 13px; max-width: 70ch; }
-.module-guide-bottom dt { font-weight: 700; color: #204d4a; }
-.module-guide-bottom dd { margin: 2px 0 0; color: #395d5b; }
-.module-guide-bottom button { display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 9px 13px; border: 1px solid #a5cbbf; border-radius: 8px; background: white; color: #176359; font-weight: 700; font-size: 13px; }
-.module-guide-bottom button:hover { background: #e6f3ee; }
 .skip-link { position: fixed; top: 8px; left: 8px; z-index: 100; padding: 12px 18px; background: #fff; border: 2px solid #246bfe; border-radius: 8px; transform: translateY(-150%); color: #123c72; }
 .skip-link:focus { transform: translateY(0); }
 .module-recovery { display: flex; gap: 12px; flex-wrap: wrap; padding: 14px 0; }
 .module-recovery button { border: 1px solid #b9cbdc; border-radius: 8px; padding: 10px 15px; background: #fff; color: #254b6a; min-height: 44px; }
 @media (max-width: 1100px) { .module-view .resource-metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 820px) { .topbar-actions .icon-button { display: flex; } .module-guide { padding: 18px; } .module-guide-steps { grid-template-columns: 1fr; gap: 12px; } .module-view .module-hero { padding: 20px; } }
-@media (max-width: 520px) { .module-view .resource-metric-grid, .module-view .etl-metric-grid { grid-template-columns: 1fr; } .module-view .resource-metric-grid strong { font-size: 26px; } .module-guide-bottom button { width: 100%; justify-content: center; } .dashboard-content { padding-inline: 14px; } .environment { display: none; } .topbar-actions { gap: 6px; } }
+@media (max-width: 820px) { .topbar-actions .icon-button { display: flex; } .module-view .module-hero { padding: 20px; } }
+@media (max-width: 520px) { .module-view .resource-metric-grid, .module-view .etl-metric-grid { grid-template-columns: 1fr; } .module-view .resource-metric-grid strong { font-size: 26px; } .dashboard-content { padding-inline: 14px; } .environment { display: none; } .topbar-actions { gap: 6px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; } }
 .module-view :is(.commercial-summary, .economic-summary, .machine-summary, .machine-planning-summary, .capacity-summary, .resource-detail-panel) :is(small, dt, p) { font-size: 13px; line-height: 1.6; }
 .module-view :is(.commercial-heading, .capacity-heading, .resource-detail-heading) p { font-size: 14px; line-height: 1.6; }
@@ -516,7 +487,6 @@ body { line-height: 1.5; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; border: 0; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
 .assistant-data-help { margin-block: 12px; font-size: 13px; color: #4f6875; }
 .assistant-data-help summary { padding-block: 7px; cursor: pointer; }
-
 
 /* ==========================================================================
    OptiFactory · Executive Liquid Glass Design System
@@ -556,7 +526,7 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-code, pre, .module-code, .module-number, .math-equation {
+code, pre, .module-code, .module-number {
   font-family: var(--lg-font-mono);
 }
 
@@ -616,7 +586,6 @@ code, pre, .module-code, .module-number, .math-equation {
 .module-view :is(.optimization-panel, .planning-panel, .economic-panel, .commercial-panel, .resource-detail-panel, .capacity-panel, .etl-admin-card, .focus-card, .process-card, .preview-section, .modules-section, .factory-stage-panel, .factory-detail, .assistant-experiment),
 .module-view :is(.resource-metric-grid, .etl-metric-grid) article,
 .module-view .resource-list-panel,
-.module-view .economic-guide,
 .module-view .scenario-assistant {
   background: var(--lg-glass-bg);
   backdrop-filter: blur(20px) saturate(180%);
@@ -643,16 +612,6 @@ code, pre, .module-code, .module-number, .math-equation {
   border: 1px solid rgba(13, 148, 136, 0.26);
   color: #096b62;
   backdrop-filter: blur(10px);
-}
-
-.module-guide {
-  background: linear-gradient(145deg, rgba(236, 251, 248, 0.84) 0%, rgba(244, 250, 255, 0.74) 100%);
-  backdrop-filter: blur(18px) saturate(170%);
-  -webkit-backdrop-filter: blur(18px) saturate(170%);
-  border: 1px solid rgba(255, 255, 255, 0.82);
-  outline: 1px solid rgba(13, 148, 136, 0.20);
-  box-shadow: 0 10px 28px rgba(13, 148, 136, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.9);
-  border-radius: 18px;
 }
 
 /* Active Source Strip & Configuration Dark Glass Hero */
@@ -807,7 +766,7 @@ code, pre, .module-code, .module-number, .math-equation {
   box-shadow: 0 10px 26px rgba(15, 98, 254, 0.28);
 }
 
-/* ── Executive Pitch & Delta Comparison Components ── */
+/* Before and after comparison */
 .pitch-banner {
   background: linear-gradient(135deg, rgba(12, 24, 41, 0.94) 0%, rgba(20, 48, 84, 0.92) 55%, rgba(13, 98, 92, 0.90) 100%);
   border: 1px solid rgba(255, 255, 255, 0.18);
@@ -818,7 +777,6 @@ code, pre, .module-code, .module-number, .math-equation {
   padding: 26px;
 }
 
-.pitch-banner .eyebrow { color: #7dd3fc; }
 .pitch-banner h2 { color: #ffffff; font-size: clamp(19px, 2.2vw, 25px); margin: 8px 0 10px; letter-spacing: -0.4px; }
 .pitch-banner > p { color: #d5e5f7; font-size: 14px; max-width: 85ch; margin: 0; }
 
@@ -867,78 +825,6 @@ code, pre, .module-code, .module-number, .math-equation {
 }
 .delta-pill.positive { background: rgba(13, 148, 136, 0.14); border: 1px solid rgba(13, 148, 136, 0.28); color: #0b6e65; }
 .delta-pill.negative { background: rgba(225, 29, 72, 0.12); border: 1px solid rgba(225, 29, 72, 0.25); color: #b91c3c; }
-
-/* ── Formal IO Mathematical Formulation & UML Diagrams ── */
-.pipeline-steps {
-  display: grid;
-  gap: 12px;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  margin-top: 16px;
-}
-
-.pipeline-step {
-  background: rgba(255, 255, 255, 0.72);
-  border: 1px solid rgba(148, 174, 206, 0.32);
-  border-radius: 14px;
-  padding: 15px;
-}
-.pipeline-step b {
-  align-items: center;
-  background: linear-gradient(135deg, #0f62fe, #0d9488);
-  border-radius: 999px;
-  color: #fff;
-  display: inline-flex;
-  font-size: 11px;
-  height: 24px;
-  justify-content: center;
-  width: 24px;
-}
-.pipeline-step strong { color: var(--lg-ink); display: block; font-size: 14px; margin: 9px 0 5px; }
-.pipeline-step p { color: var(--lg-muted); font-size: 12px; line-height: 1.5; margin: 0; }
-
-.math-grid {
-  display: grid;
-  gap: 14px;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  margin-top: 14px;
-}
-
-.math-card {
-  background: rgba(255, 255, 255, 0.76);
-  border: 1px solid rgba(148, 174, 206, 0.32);
-  border-radius: 14px;
-  padding: 18px;
-}
-.math-card h3 { color: var(--lg-ink); font-size: 16px; margin: 0 0 8px; }
-.math-card p { color: var(--lg-muted); font-size: 13px; margin: 6px 0 0; }
-
-.math-equation {
-  background: linear-gradient(135deg, rgba(15, 29, 51, 0.96), rgba(24, 48, 82, 0.96));
-  border: 1px solid rgba(147, 197, 253, 0.25);
-  border-radius: 12px;
-  color: #e2eeff;
-  font-size: 13px;
-  line-height: 1.75;
-  margin: 10px 0;
-  overflow-x: auto;
-  padding: 14px 16px;
-}
-
-.uml-container {
-  background: rgba(255, 255, 255, 0.86);
-  border: 1px solid rgba(148, 174, 206, 0.32);
-  border-radius: 16px;
-  margin-top: 14px;
-  overflow-x: auto;
-  padding: 16px;
-}
-
-.uml-svg {
-  display: block;
-  height: auto;
-  max-width: 100%;
-  min-width: 720px;
-}
 
 /* ── Maintenance Strategies, Risk Badges & Forecast Cards ── */
 .strategy-grid {
@@ -1058,12 +944,7 @@ code, pre, .module-code, .module-number, .math-equation {
 }
 
 @media (max-width: 1050px) {
-  .pitch-cards, .strategy-grid, .math-grid, .sim-compare-strip { grid-template-columns: 1fr; }
-  .pipeline-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-
-@media (max-width: 620px) {
-  .pipeline-steps { grid-template-columns: 1fr; }
+  .pitch-cards, .strategy-grid, .sim-compare-strip { grid-template-columns: 1fr; }
 }
 
 @media (prefers-reduced-transparency: reduce) {
@@ -1071,7 +952,6 @@ code, pre, .module-code, .module-number, .math-equation {
   .module-view .module-hero,
   .module-view :is(.optimization-panel, .planning-panel, .economic-panel, .commercial-panel, .resource-detail-panel, .capacity-panel, .etl-admin-card, .focus-card, .process-card, .preview-section, .modules-section, .factory-stage-panel, .factory-detail, .assistant-experiment),
   .module-view :is(.resource-metric-grid, .etl-metric-grid) article,
-  .module-view .module-guide,
   .login-form-panel {
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
@@ -1080,23 +960,7 @@ code, pre, .module-code, .module-number, .math-equation {
   .sidebar { background: #0c1829 !important; }
 }
 
-/* ── Focus Banner, Simulator HUD & Pure SVG Gantt ── */
-.focus-banner {
-  align-items: center;
-  background: linear-gradient(135deg, rgba(15, 98, 254, 0.08) 0%, rgba(13, 148, 136, 0.08) 100%);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border: 1px solid rgba(15, 98, 254, 0.22);
-  border-radius: 13px;
-  color: var(--lg-ink);
-  display: flex;
-  gap: 10px;
-  margin-top: 12px;
-  padding: 11px 16px;
-}
-.focus-banner svg { color: var(--lg-sapphire); flex-shrink: 0; }
-.focus-banner p { font-size: 13px; line-height: 1.45; margin: 0; }
-
+/* Simulator HUD & Pure SVG Gantt */
 .factory-canvas-hud {
   background: rgba(255, 255, 255, 0.78);
   backdrop-filter: blur(10px);
@@ -1154,142 +1018,6 @@ code, pre, .module-code, .module-number, .math-equation {
 }
 @media (max-width: 1050px) {
   .sim-compare-grid { grid-template-columns: 1fr; }
-}
-
-/* ── Formulación Matemática IO-1 (sin scrollbars ni sintaxis de código) ── */
-.io-var {
-  font-family: "Cambria Math", "STIX Two Math", Georgia, serif;
-  font-size: 1.03em;
-  white-space: nowrap;
-}
-.io-var i { font-style: italic; }
-.io-var sub, .io-eq-math sub, .io-obj-formula sub { font-size: 0.74em; vertical-align: sub; }
-.io-var sup, .io-eq-math sup, .io-obj-formula sup { font-size: 0.72em; vertical-align: super; }
-
-.io-sets-grid {
-  display: grid;
-  gap: 10px;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  margin-top: 12px;
-}
-.io-set-chip {
-  background: rgba(255, 255, 255, 0.78);
-  border: 1px solid rgba(148, 174, 206, 0.34);
-  border-radius: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 12px 14px;
-}
-.io-set-chip .io-var { color: #0f4ec4; font-size: 16px; font-weight: 700; }
-.io-set-chip small { color: var(--lg-muted); font-size: 12px; line-height: 1.4; }
-
-.io-formulation {
-  background: linear-gradient(145deg, rgba(247, 250, 255, 0.94), rgba(238, 246, 255, 0.86));
-  border: 1px solid rgba(15, 98, 254, 0.20);
-  border-radius: 16px;
-  margin-top: 12px;
-  padding: 20px 22px;
-}
-.io-obj-header {
-  color: var(--lg-muted);
-  font-size: 13px;
-  font-weight: 600;
-  margin-bottom: 12px;
-}
-.io-obj-formula {
-  align-items: baseline;
-  color: var(--lg-ink);
-  display: flex;
-  flex-wrap: wrap;
-  font-family: "Cambria Math", "STIX Two Math", Georgia, serif;
-  font-size: clamp(16px, 1.5vw, 19px);
-  gap: 8px 12px;
-  line-height: 1.7;
-}
-.io-obj-lhs {
-  color: #0b5ed7;
-  font-weight: 700;
-  white-space: nowrap;
-}
-.io-obj-terms {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 14px;
-}
-.io-obj-terms > span {
-  background: rgba(255, 255, 255, 0.76);
-  border: 1px solid rgba(148, 174, 206, 0.26);
-  border-radius: 8px;
-  padding: 3px 10px;
-}
-.io-obj-terms .io-cost-term { color: #881337; }
-.io-formulation-note {
-  color: var(--lg-muted);
-  font-size: 12.5px;
-  line-height: 1.5;
-  margin: 14px 0 0;
-}
-
-.io-eq-list {
-  display: grid;
-  gap: 10px;
-  margin-top: 12px;
-}
-.io-eq-row {
-  align-items: center;
-  background: rgba(255, 255, 255, 0.78);
-  border: 1px solid rgba(148, 174, 206, 0.30);
-  border-radius: 13px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px 18px;
-  justify-content: space-between;
-  padding: 13px 16px;
-}
-.io-eq-body {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-.io-eq-title {
-  color: var(--lg-muted);
-  font-size: 11.5px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-}
-.io-eq-math {
-  color: var(--lg-ink);
-  font-family: "Cambria Math", "STIX Two Math", Georgia, serif;
-  font-size: clamp(15px, 1.35vw, 17.5px);
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-.io-eq-meta {
-  align-items: center;
-  display: flex;
-  gap: 12px;
-  margin-left: auto;
-}
-.io-eq-forall {
-  color: #324a68;
-  font-family: "Cambria Math", "STIX Two Math", Georgia, serif;
-  font-size: 14px;
-}
-.io-eq-num {
-  align-items: center;
-  background: rgba(15, 98, 254, 0.10);
-  border: 1px solid rgba(15, 98, 254, 0.24);
-  border-radius: 999px;
-  color: #0b5ed7;
-  display: inline-flex;
-  font-size: 12px;
-  font-weight: 700;
-  justify-content: center;
-  min-width: 34px;
-  padding: 3px 9px;
 }
 
 /* ── Kusky Floating Square Video Assistant ── */

@@ -4,6 +4,7 @@ Los documentos están agrupados por tema para que sea fácil encontrar guías, e
 
 ## Guías y criterios del proyecto
 
+- [Guion de exposición de OptiFactory por módulo](GUIA_EXPOSICION_MODULOS.md)
 - [Contexto unificado para la exposición y el GDD](CONTEXTO_EXPOSICION_GDD.md)
 - [Desarrollo local](guias/GUIA_DESARROLLO_LOCAL.md)
 - [Configuración de unidades](guias/CONFIGURACION_UNIDADES.md)

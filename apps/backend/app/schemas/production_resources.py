@@ -18,6 +18,10 @@ class ProductionResourcesSummaryResponse(BaseModel):
     machine_count: int
     stage_count: int
     period_count: int
+    scenario_count: int
+    min_lot_size: Decimal | None = None
+    max_lot_size: Decimal | None = None
+    initial_inventory: Decimal | None = None
     route_relation_count: int
     compatibility_count: int
     processing_time_count: int

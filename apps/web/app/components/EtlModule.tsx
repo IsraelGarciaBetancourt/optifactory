@@ -1,7 +1,5 @@
 "use client";
 
-import { ModuleGuide } from "./ModuleGuide";
-
 import { authenticatedFetch } from "../lib/api";
 import { useAuth } from "../lib/auth-context";
 
@@ -206,7 +204,6 @@ export function EtlModule() {
       <div className="module-hero-copy"><p className="eyebrow">Módulo 01</p><div className="module-title-row"><span><ShieldCheck size={23} /></span><h1>Carga y revisión de datos</h1></div><p>Carga tu Excel, revisa posibles errores y elige la versión que utilizará el sistema.</p></div>
       <span className="module-status available"><span className="connection-dot" />Operativo</span>
     </section>
-    <ModuleGuide moduleId="etl" />
 
     <section className="etl-metric-grid" aria-label="Estado del ETL">
       <article><span>Archivo activo</span><strong>{isLoadingOverview ? "…" : activeDataset?.original_filename ?? "Sin dataset"}</strong><small>{activeDataset ? `${activeDataset.source_rows.toLocaleString("es-PE")} filas de origen` : "Importa una versión válida"}</small></article>

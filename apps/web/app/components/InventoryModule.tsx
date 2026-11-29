@@ -1,7 +1,6 @@
 "use client";
 
-import { FocusBanner } from "./FocusBanner";
-import { ModuleGuide, ModuleRecovery } from "./ModuleGuide";
+import { ModuleRecovery } from "./ModuleRecovery";
 import { authenticatedFetch } from "../lib/api";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -67,7 +66,6 @@ type InventoryAnalyticsPayload = {
     balance_equation: string;
     holding_cost_rate: number;
     initial_stock_by_product: Record<string, number>;
-    explanation: string;
   };
   forecast: {
     selected_method: "holt" | "ses" | "sma" | "expected_scenarios";
@@ -275,8 +273,6 @@ export function InventoryModule() {
         </div>
         <span className="module-status available"><span className="connection-dot" />Operativo · Forecast & Riesgos</span>
       </section>
-      <ModuleGuide moduleId="inventory" />
-      <FocusBanner />
 
       {data && data.selected_run.capacity_policy !== "first_period_constant_per_machine" && (
         <section className="data-caveat"><div><strong>Plan calculado con reglas anteriores</strong><p>Esta ejecución no registra la política actual de capacidad constante. Ejecuta de nuevo el optimizador para aplicar la regla vigente.</p></div></section>
@@ -310,10 +306,10 @@ export function InventoryModule() {
             <section className="optimization-assumption" style={{ marginTop: 14 }}>
               <CheckCircle2 size={18} />
               <p>
-                <strong>¿Se registra inventario? Sí.</strong> {analytics.inventory_registration.explanation}{" "}
-                Fuente: <code>{analytics.inventory_registration.source_table}</code> · Tarifa almacenamiento: {usd(analytics.inventory_registration.holding_cost_rate)} / u.
+                <strong>Fuente del inventario inicial</strong>{" "}
+                <code>{analytics.inventory_registration.source_table}</code> · Tarifa de almacenamiento {usd(analytics.inventory_registration.holding_cost_rate)} / m
               </p>
-              <span>Stock inicial: {number(data.summary.initial_inventory_total, 0)} u.</span>
+              <span>Stock inicial: {number(data.summary.initial_inventory_total, 0)} m</span>
             </section>
           )}
 
@@ -326,8 +322,8 @@ export function InventoryModule() {
           {activeTab === "balance" && (
             <>
               <section className="resource-metric-grid inventory-metrics">
-                <InventoryMetric icon={<Archive size={19} />} label="Inventario al terminar el plan" value={number(data.summary.final_inventory_total)} detail={`${data.summary.products_without_final_stock} productos cierran en cero`} />
-                <InventoryMetric icon={<PackageCheck size={19} />} label="Mayor inventario al cierre" value={number(data.summary.peak_total_inventory)} detail={data.summary.peak_inventory_period ? `Periodo ${data.summary.peak_inventory_period}` : "Sin periodos"} />
+                <InventoryMetric icon={<Archive size={19} />} label="Inventario al terminar el plan" value={`${number(data.summary.final_inventory_total)} m`} detail={`${data.summary.products_without_final_stock} productos cierran en cero`} />
+                <InventoryMetric icon={<PackageCheck size={19} />} label="Mayor inventario al cierre" value={`${number(data.summary.peak_total_inventory)} m`} detail={data.summary.peak_inventory_period ? `Periodo ${data.summary.peak_inventory_period}` : "Sin periodos"} />
                 <InventoryMetric icon={<DollarSign size={19} />} label="Costo de almacenamiento" value={usd(data.summary.total_holding_cost)} detail="Suma de todos los periodos" />
                 <InventoryMetric icon={<Scale size={19} />} label="Diferencia en el balance" value={number(data.summary.max_abs_balance_variance, 8)} detail="Valor máximo; debe ser cercano a cero" />
               </section>
@@ -483,7 +479,7 @@ export function InventoryModule() {
                 <div className="planning-heading"><div><p className="eyebrow">Proyección por cable</p><h2>Forecast individual (A–E)</h2></div><span>{analytics.forecast.product_forecasts.length} productos</span></div>
                 <div className="resource-table" style={{ marginTop: 12 }}>
                   <table>
-                    <thead><tr><th scope="col">Producto</th><th scope="col">Demanda 12M</th><th scope="col">Tendencia</th><th scope="col">MAE</th><th scope="col">MAPE %</th><th scope="col">Próximo mes (P13)</th><th scope="col">Proyección horizonte</th></tr></thead>
+                    <thead><tr><th scope="col">Producto</th><th scope="col">Demanda en 12 meses (m)</th><th scope="col">Tendencia</th><th scope="col">MAE</th><th scope="col">MAPE %</th><th scope="col">Próximo mes (P13)</th><th scope="col">Proyección horizonte</th></tr></thead>
                     <tbody>
                       {analytics.forecast.product_forecasts.map((p) => (
                         <tr key={p.product_code}>
@@ -519,9 +515,9 @@ export function InventoryModule() {
               </section>
 
               <section className="resource-metric-grid">
-                <InventoryMetric icon={<AlertTriangle size={19} />} label="Stockout (Demanda no atendida)" value={`${number(analytics.stockout.summary.total_unmet_units, 0)} u.`} detail={`${number(analytics.stockout.summary.profitable_unmet_units, 0)} rentables · ${analytics.stockout.summary.stockout_events_count} eventos`} />
+                <InventoryMetric icon={<AlertTriangle size={19} />} label="Stockout (Demanda no atendida)" value={`${number(analytics.stockout.summary.total_unmet_units, 0)} m`} detail={`${number(analytics.stockout.summary.profitable_unmet_units, 0)} rentables · ${analytics.stockout.summary.stockout_events_count} eventos`} />
                 <InventoryMetric icon={<DollarSign size={19} />} label="Costo de oportunidad (Stockout)" value={usd(analytics.stockout.summary.total_opportunity_cost_usd)} detail={`Ingreso bruto perdido ${usd(analytics.stockout.summary.lost_revenue_usd)}`} />
-                <InventoryMetric icon={<Archive size={19} />} label="Overstock (> umbral cobertura)" value={`${number(analytics.overstock.summary.total_overstock_units, 0)} u.`} detail={`${analytics.overstock.summary.overstock_product_periods} cierres con exceso`} />
+                <InventoryMetric icon={<Archive size={19} />} label="Overstock (> umbral cobertura)" value={`${number(analytics.overstock.summary.total_overstock_units, 0)} m`} detail={`${analytics.overstock.summary.overstock_product_periods} cierres con exceso`} />
                 <InventoryMetric icon={<Scale size={19} />} label="Impacto Overstock (Capital + Mant.)" value={usd(analytics.overstock.summary.total_overstock_impact_usd)} detail={`Capital ${usd(analytics.overstock.summary.immobilized_capital_usd)} + almac. ${usd(analytics.overstock.summary.excess_holding_cost_usd)}`} />
               </section>
 
@@ -570,7 +566,7 @@ export function InventoryModule() {
                 <div className="planning-heading"><div><p className="eyebrow">Rotación y remanentes</p><h2>Análisis de Overstock por producto</h2></div><span>Cobertura &gt; {analytics.overstock.coverage_ratio}×</span></div>
                 <div className="resource-table" style={{ marginTop: 12 }}>
                   <table>
-                    <thead><tr><th scope="col">Producto</th><th scope="col">Stock promedio</th><th scope="col">Salidas 12M</th><th scope="col">Rotación</th><th scope="col">Unidades Overstock</th><th scope="col">Capital inmovilizado</th><th scope="col">Exceso almacenamiento</th></tr></thead>
+                    <thead><tr><th scope="col">Producto</th><th scope="col">Stock promedio</th><th scope="col">Salidas 12M</th><th scope="col">Rotación</th><th scope="col">Exceso de inventario (m)</th><th scope="col">Capital inmovilizado</th><th scope="col">Exceso almacenamiento</th></tr></thead>
                     <tbody>
                       {analytics.overstock.by_product.map((row) => (
                         <tr key={row.product_code}>
@@ -590,13 +586,6 @@ export function InventoryModule() {
             </>
           )}
 
-          <section className="data-caveat inventory-caveat" style={{ marginTop: 14 }}>
-            <AlertTriangle size={18} />
-            <div>
-              <strong>Inventario planificado, no registro físico de almacén</strong>
-              <p>Estos valores pertenecen al escenario optimizado. El modelo registra el inventario inicial del Excel y su balance mensual exacto; los métodos de forecast y umbrales de cobertura son herramientas analíticas complementarias. {data.assumptions.zero_inventory_note}</p>
-            </div>
-          </section>
         </>
       )}
     </div>

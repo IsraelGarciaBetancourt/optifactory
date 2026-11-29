@@ -133,6 +133,10 @@ def read_simulation_data(path: Path, baseline: dict[str, list[dict[str, Any]]]) 
     for profile in profiles.values():
         profile['operations'].sort(key=lambda item: (item['order'], item['stage']))
         if len({op['order'] for op in profile['operations']}) != len(profile['operations']): raise SimulationDataError(f"Sim_Rutas: órdenes de etapa duplicados para {profile['code']}.")
+        assigned = [op["machine"] for op in profile["operations"]]
+        required = {machine for (product, machine), time in times.items() if product == profile["code"] and time > 0}
+        if len(set(assigned)) != len(assigned) or set(assigned) != required:
+            raise SimulationDataError(f"Sim_Rutas: {profile['code']} debe usar una sola vez cada máquina con tiempo positivo en Operations.")
     positions: dict[str, dict[str, Any]] = {}
     for row in tables['Sim_Maquinas']:
         loc=location('Sim_Maquinas',row); code=_text(row['Máquina'],loc)

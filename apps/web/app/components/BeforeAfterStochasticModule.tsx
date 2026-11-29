@@ -29,8 +29,7 @@ import {
   YAxis,
 } from "recharts";
 
-import { FocusBanner } from "./FocusBanner";
-import { ModuleGuide, ModuleRecovery } from "./ModuleGuide";
+import { ModuleRecovery } from "./ModuleRecovery";
 import { authenticatedFetch } from "../lib/api";
 import {
   CHANGEOVER_TIME_PRESENT,
@@ -100,8 +99,6 @@ type BeforeAfterResponse = {
     stockout_reduction_usd: number;
     service_rate_gain_pts: number;
     roi_pct: number;
-    pitch_headline: string;
-    academic_note: string;
   };
   period_comparison: Array<{
     period: number;
@@ -334,9 +331,6 @@ export function BeforeAfterStochasticModule({ onNavigate }: { onNavigate?: (id: 
         <span className="module-status available"><span className="connection-dot" />HiGHS MILP + Estocástico</span>
       </section>
 
-      <ModuleGuide moduleId="before-after" />
-      <FocusBanner />
-
       {overview && (
         <section className="active-source-strip">
           <Database size={17} />
@@ -410,7 +404,7 @@ export function BeforeAfterStochasticModule({ onNavigate }: { onNavigate?: (id: 
                 <p>Ajusta las ineficiencias actuales de operación reactiva (paradas sin mantenimiento, cambios lentos, sobreinventario y captura comercial parcial) y recalcula el comparativo.</p>
                 <div className="scenario-inputs">
                   <label>Paradas sin mantenimiento (%)<input type="number" min="0" max="60" step="0.5" value={presentDowntimePct} onChange={(e) => setPresentDowntimePct(e.target.value)} /></label>
-                  <label>Tiempo de cambio / lote (u. tiempo)<input type="number" min="0" step="600" value={presentChangeoverTime} onChange={(e) => setPresentChangeoverTime(e.target.value)} /></label>
+                  <label>Tiempo de cambio por lote (s)<input type="number" min="0" step="600" value={presentChangeoverTime} onChange={(e) => setPresentChangeoverTime(e.target.value)} /></label>
                   <label>Costo setup / lote (USD)<input type="number" min="0" step="10" value={presentSetupCost} onChange={(e) => setPresentSetupCost(e.target.value)} /></label>
                   <label>Costo correctivo / máquina (USD)<input type="number" min="0" step="50" value={presentCorrectiveCost} onChange={(e) => setPresentCorrectiveCost(e.target.value)} /></label>
                   <label>Captura comercial reactiva (%)<input type="number" min="10" max="100" step="5" value={presentCapturePct} onChange={(e) => setPresentCapturePct(e.target.value)} /></label>
@@ -427,21 +421,17 @@ export function BeforeAfterStochasticModule({ onNavigate }: { onNavigate?: (id: 
               {baData && (
                 <>
                   <section className="pitch-banner">
-                    <p className="eyebrow">Argumento ejecutivo de venta del sistema</p>
-                    <h2>{baData.delta.pitch_headline}</h2>
-                    <p>
-                      {baData.delta.academic_note}
-                      {baData.base_run_margin !== undefined && (
-                        <> {" "}Referencia sin paradas ni cambio del run guardado: <strong>{usd(baData.base_run_margin)}</strong>.</>
-                      )}
-                    </p>
+                    <h2>Margen simulado · Antes vs. Ahora</h2>
+                    {baData.base_run_margin !== undefined && (
+                      <p>Margen de la corrida de referencia <strong>{usd(baData.base_run_margin)}</strong></p>
+                    )}
                     <div className="pitch-cards">
                       <article className="pitch-card is-present">
                         <small>Antes · Práctica actual (A)</small>
                         <strong>{usd(baData.present.margin)}</strong>
                         <span>
                           Costo total {usd(baData.present.total_cost)} · Servicio {num(baData.present.service_rate_pct)}%
-                          <br />Stockout {num(baData.present.stockout_unmet_units, 0)} u. · Emergencias {usd(baData.present.emergency_outsourcing_cost)}
+                          <br />Stockout {num(baData.present.stockout_unmet_units, 0)} m · Emergencias {usd(baData.present.emergency_outsourcing_cost)}
                         </span>
                       </article>
                       <article className="pitch-card is-optimized">
@@ -453,7 +443,7 @@ export function BeforeAfterStochasticModule({ onNavigate }: { onNavigate?: (id: 
                         </span>
                       </article>
                       <article className="pitch-card is-delta">
-                        <small>Valor incremental demostrado (D − A)</small>
+                        <small>Diferencia de margen (D − A)</small>
                         <strong>{baData.delta.margin_gain_usd >= 0 ? "+" : ""}{usd(baData.delta.margin_gain_usd)}</strong>
                         <span>
                           {baData.delta.margin_improvement_pct !== null ? `+${num(baData.delta.margin_improvement_pct)}% mejora relativa · ` : ""}
@@ -570,7 +560,7 @@ export function BeforeAfterStochasticModule({ onNavigate }: { onNavigate?: (id: 
                             ["Costo de mantenimiento / paradas", usd(baData.present.maintenance_breakdown_cost), usd(baData.optimized.maintenance_breakdown_cost), usd(baData.optimized.maintenance_breakdown_cost - baData.present.maintenance_breakdown_cost)],
                             ["Costo de setup / cambio de formato", usd(baData.present.setup_cost), usd(baData.optimized.setup_cost), usd(baData.optimized.setup_cost - baData.present.setup_cost)],
                             ["Penalización / expediting de emergencia", usd(baData.present.emergency_outsourcing_cost), usd(baData.optimized.emergency_outsourcing_cost), usd(baData.optimized.emergency_outsourcing_cost - baData.present.emergency_outsourcing_cost)],
-                            ["Demanda no atendida (Stockout u.)", num(baData.present.stockout_unmet_units, 0), num(baData.optimized.stockout_unmet_units, 0), num(baData.optimized.stockout_unmet_units - baData.present.stockout_unmet_units, 0)],
+                            ["Demanda no atendida (m)", num(baData.present.stockout_unmet_units, 0), num(baData.optimized.stockout_unmet_units, 0), num(baData.optimized.stockout_unmet_units - baData.present.stockout_unmet_units, 0)],
                             ["Costo de oportunidad por Stockout", usd(baData.present.stockout_opportunity_cost), usd(baData.optimized.stockout_opportunity_cost), usd(baData.optimized.stockout_opportunity_cost - baData.present.stockout_opportunity_cost)],
                             ["Unidades en Overstock (> 1.5x)", num(baData.present.overstock_units, 0), num(baData.optimized.overstock_units, 0), num(baData.optimized.overstock_units - baData.present.overstock_units, 0)],
                             ["Tasa de servicio opcional (%)", `${num(baData.present.service_rate_pct)}%`, `${num(baData.optimized.service_rate_pct)}%`, `+${num(baData.delta.service_rate_gain_pts)} pts`],

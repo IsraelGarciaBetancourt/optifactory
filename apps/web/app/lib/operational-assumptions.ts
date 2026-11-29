@@ -26,7 +26,7 @@ export const MAINTENANCE_PROFILES = {
   },
 } as const;
 
-export const CHANGEOVER_TIME_PRESENT = 14400; // u. de tiempo del dataset (~4 h si la unidad es segundos)
+export const CHANGEOVER_TIME_PRESENT = 14400; // 4 h en segundos
 export const CHANGEOVER_TIME_IMPROVED = 7200; // ~2 h (SMED)
 export const SETUP_COST_PER_LOT = 120;
 export const REACTIVE_CAPTURE_PCT = 85;

@@ -1,7 +1,6 @@
 "use client";
 
-import { FocusBanner } from "./FocusBanner";
-import { ModuleGuide, ModuleRecovery } from "./ModuleGuide";
+import { ModuleRecovery } from "./ModuleRecovery";
 import { authenticatedFetch } from "../lib/api";
 import {
   CHANGEOVER_TIME_PRESENT,
@@ -244,8 +243,6 @@ export function MachineryPlanningModule() {
         </div>
         <span className="module-status available"><span className="connection-dot" />Operativo · Confiabilidad</span>
       </section>
-      <ModuleGuide moduleId="planning" />
-      <FocusBanner />
 
       {data && data.selected_run.capacity_policy !== "first_period_constant_per_machine" && (
         <section className="data-caveat"><div><strong>Plan calculado con reglas anteriores</strong><p>Esta ejecución no registra la política actual de capacidad constante. Ejecuta de nuevo el optimizador para aplicar la regla vigente.</p></div></section>
@@ -286,7 +283,7 @@ export function MachineryPlanningModule() {
             <>
               <section className="resource-metric-grid planning-metrics">
                 <PlanningMetric icon={<Gauge size={19} />} label="Capacidad utilizada en todo el plan" value={percent(data.summary.overall_utilization_pct)} detail={`Máximo ${percent(data.summary.max_utilization_pct)}`} />
-                <PlanningMetric icon={<TimerReset size={19} />} label="Capacidad extra usada" value={number(data.summary.total_overtime_used)} detail={`${data.summary.machine_periods_with_overtime} casos de máquina y periodo`} />
+                <PlanningMetric icon={<TimerReset size={19} />} label="Capacidad extra usada (s)" value={number(data.summary.total_overtime_used)} detail={`${data.summary.machine_periods_with_overtime} casos de máquina y periodo`} />
                 <PlanningMetric icon={<TriangleAlert size={19} />} label="Períodos de alta utilización" value={String(data.summary.critical_machine_period_count)} detail={`Máquina y periodo con uso ≥ ${percent(data.assumptions.critical_threshold_pct)}`} />
                 <PlanningMetric icon={<DollarSign size={19} />} label="Costo de maquinaria" value={usd(data.summary.total_machine_cost)} detail="Regular + extraordinaria" />
               </section>
@@ -330,7 +327,7 @@ export function MachineryPlanningModule() {
                 <div className="planning-heading"><div><p className="eyebrow">Detalle del periodo {selectedPeriod}</p><h2>Capacidad utilizada y disponible</h2></div><span>{periodRows.length} máquinas</span></div>
                 <div className="resource-table planning-table">
                   <table>
-                    <thead><tr><th scope="col">Máquina</th><th scope="col">Regular usada / capacidad</th><th scope="col">Extra usada / capacidad</th><th scope="col">Uso total</th><th scope="col">Capacidad libre</th><th scope="col">Utilización</th><th scope="col">Estado</th></tr></thead>
+                    <thead><tr><th scope="col">Máquina</th><th scope="col">Regular usada / capacidad (s)</th><th scope="col">Extra usada / capacidad (s)</th><th scope="col">Uso total</th><th scope="col">Capacidad libre</th><th scope="col">Utilización</th><th scope="col">Estado</th></tr></thead>
                     <tbody>{periodRows.map((row) => <tr key={row.machine_code}><td><button className="machine-link" type="button" onClick={() => setSelectedMachine(row.machine_code)}>{row.machine_code}</button></td><td>{number(row.regular_used)} / {number(row.regular_capacity)}</td><td>{number(row.overtime_used)} / {number(row.overtime_capacity)}</td><td>{number(row.total_used)}</td><td>{number(row.free_capacity)}</td><td><strong>{percent(row.utilization_pct)}</strong></td><td><span className={`planning-status ${row.status}`}>{statusLabels[row.status]}</span></td></tr>)}</tbody>
                   </table>
                 </div>
@@ -418,7 +415,7 @@ export function MachineryPlanningModule() {
                   <span>Índice técnico: {usd(maintData.with_vs_without.net_savings_usd)}</span>
                 </div>
                 <p className="planning-chart-help">
-                  Estimación heurística por máquina basada en desgaste, MTBF y margen horario de capacidad; el impacto económico global del plan se valida arriba con el MILP.
+                  Estimación heurística por máquina basada en desgaste, MTBF y holgura de capacidad; el impacto económico global del plan se valida arriba con el MILP.
                 </p>
                 <div className="resource-metric-grid" style={{ marginTop: 12 }}>
                   <PlanningMetric icon={<AlertTriangle size={19} />} label="Sin prevención (índice)" value={usd(maintData.with_vs_without.without_maintenance.total_reliability_cost)} detail={`${number(maintData.with_vs_without.without_maintenance.expected_failures, 1)} fallas est.`} />
@@ -493,7 +490,7 @@ export function MachineryPlanningModule() {
               <section className="planning-panel" style={{ marginTop: 14 }}>
                 <div className="planning-heading"><div><p className="eyebrow">Parámetros de cambio de formato (Changeover)</p><h2>Configurar tiempo y costo por cambio de cable</h2></div><span>Setup</span></div>
                 <div className="scenario-inputs">
-                  <label>Tiempo de cambio por transición<input type="number" min="0" step="5" value={changeoverTime} onChange={(e) => setChangeoverTime(e.target.value)} /></label>
+                  <label>Tiempo de cambio por transición (s)<input type="number" min="0" step="5" value={changeoverTime} onChange={(e) => setChangeoverTime(e.target.value)} /></label>
                   <label>Costo por cambio / setup (USD)<input type="number" min="0" step="10" value={changeoverCost} onChange={(e) => setChangeoverCost(e.target.value)} /></label>
                 </div>
                 <button type="button" className="optimization-run-button" disabled={maintLoading} onClick={() => loadMaintenance(data.selected_run.id)}>
@@ -503,7 +500,7 @@ export function MachineryPlanningModule() {
 
               <section className="resource-metric-grid">
                 <PlanningMetric icon={<TimerReset size={19} />} label="Cambios de formato detectados" value={String(maintData.changeover_summary.total_changeovers)} detail="Transiciones de producto en 12 meses" />
-                <PlanningMetric icon={<Clock3 size={19} />} label="Tiempo total en cambios" value={number(maintData.changeover_summary.total_changeover_time, 0)} detail={`${percent(maintData.changeover_summary.changeover_capacity_pct)} de la capacidad`} />
+                <PlanningMetric icon={<Clock3 size={19} />} label="Tiempo total en cambios (s)" value={number(maintData.changeover_summary.total_changeover_time, 0)} detail={`${percent(maintData.changeover_summary.changeover_capacity_pct)} de la capacidad`} />
                 <PlanningMetric icon={<DollarSign size={19} />} label="Costo acumulado de setup" value={usd(maintData.changeover_summary.total_changeover_cost)} detail="Impacto por alternancia de lotes" />
                 <PlanningMetric icon={<ShieldCheck size={19} />} label="Durabilidad media de flota" value={percent(maintData.with_vs_without.with_maintenance.avg_durability_pct)} detail={`Sin mant.: ${percent(maintData.with_vs_without.without_maintenance.avg_durability_pct)}`} />
               </section>
@@ -530,7 +527,7 @@ export function MachineryPlanningModule() {
                 <div className="planning-heading"><div><p className="eyebrow">Detalle de cambios y confiabilidad</p><h2>Tiempo de cambio, MTBF, MTTR y desgaste por equipo</h2></div><span>14 máquinas</span></div>
                 <div className="resource-table planning-table" style={{ marginTop: 12 }}>
                   <table>
-                    <thead><tr><th scope="col">Máquina</th><th scope="col">Cambios</th><th scope="col">Tiempo cambio</th><th scope="col">% Cap. cambio</th><th scope="col">Costo cambio</th><th scope="col">Desgaste</th><th scope="col">MTBF</th><th scope="col">MTTR</th></tr></thead>
+                    <thead><tr><th scope="col">Máquina</th><th scope="col">Cambios</th><th scope="col">Tiempo de cambio (s)</th><th scope="col">% Cap. cambio</th><th scope="col">Costo cambio</th><th scope="col">Desgaste</th><th scope="col">MTBF</th><th scope="col">MTTR</th></tr></thead>
                     <tbody>
                       {maintData.machines.map((m) => (
                         <tr key={m.machine_code}>
@@ -575,13 +572,6 @@ export function MachineryPlanningModule() {
             </section>
           )}
 
-          <section className="data-caveat planning-caveat" style={{ marginTop: 14 }}>
-            <AlertTriangle size={18} />
-            <div>
-              <strong>Planificación agregada y análisis de confiabilidad</strong>
-              <p>La carga proviene del plan óptimo del Módulo 05. Las curvas de desgaste Weibull, mantenimiento y tiempos de cambio son modelos analíticos parametrizables sobre dichas cargas. {data.assumptions.source_unit_rule}</p>
-            </div>
-          </section>
         </>
       )}
     </div>

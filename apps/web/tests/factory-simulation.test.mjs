@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { FactorySimulation, validateSimulation } from "../app/lib/factory-simulation.ts";
+import { formatHours } from "../app/lib/project-units.ts";
+import { summarizeBaseCapacity } from "../app/lib/production-capacity.ts";
 
 const config = {
   transportTime: 1,
@@ -9,6 +11,28 @@ const config = {
     { code: "B", quantity: 1, batchSize: 1, arrivalInterval: 1, operations: [{ stage: 1, machine: "M1", timePerUnit: 3 }] },
   ],
 };
+
+test("muestra la duración simulada y la ventana mensual en horas", () => {
+  assert.equal(formatHours(898180.8), "249.49 h");
+  assert.equal(formatHours(529200 + 226800), "210 h");
+  assert.equal(formatHours(14400), "4 h");
+  assert.equal(formatHours(7200), "2 h");
+});
+
+test("la capacidad base sale del primer periodo del archivo activo", () => {
+  const first = { period: 1, regular_time: "529200", overtime: "226800" };
+  const second = { period: 2, regular_time: "400000", overtime: 0 };
+  const x = { machine_code: "X", capacities: [second, first] };
+  const y = { machine_code: "Y", capacities: [first] };
+  const reference = { periods: [2, 1], machines: [x, y] };
+  const uniform = summarizeBaseCapacity(reference);
+  assert.equal(uniform.period, 1);
+  assert.equal(formatHours(uniform.minTotal), "210 h");
+  assert.deepEqual(uniform.uniform, { regular: 529200, overtime: 226800 });
+  const different = summarizeBaseCapacity({ ...reference, machines: [x, { ...y, capacities: [{ ...first, overtime: 0 }] }] });
+  assert.deepEqual([different.minTotal, different.maxTotal, different.uniform], [529200, 756000, null]);
+  assert.equal(summarizeBaseCapacity({ ...reference, machines: [x, { ...y, capacities: [second] }] }), null);
+});
 
 test("llegadas, transporte y cola FIFO compartida respetan la ocupación", () => {
   const simulation = new FactorySimulation(config);
@@ -96,6 +120,36 @@ test("comprueba carga y finalización dentro de la ventana del plan", async () =
   assert.equal(checkPlanSchedule(candidate, plan).error, null);
   assert.match(checkPlanSchedule(candidate, [{ ...plan[0], regular_used: 3 }]).error, /no coincide/);
   assert.match(checkPlanSchedule(candidate, [{ ...plan[0], regular_capacity: 4 }]).error, /no termina/);
+});
+
+test("la comprobación reconcilia la preparación registrada en M05", async () => {
+  const { checkPlanSchedule } = await import("../app/lib/factory-simulation.ts");
+  const candidate = { transportTime: 1, products: [{ code: "A", quantity: 2, batchSize: 1, arrivalInterval: 1, operations: [{ stage: 1, machine: "M", timePerUnit: 2 }] }] };
+  const plan = [{ machine_code: "M", regular_capacity: 20, overtime_capacity: 0, regular_used: 9, overtime_used: 0 }];
+  assert.match(checkPlanSchedule(candidate, plan).error, /no coincide/);
+  assert.equal(checkPlanSchedule(candidate, plan, 5).error, null);
+  assert.match(checkPlanSchedule(candidate, plan, 4).error, /no coincide/);
+});
+
+test("selecciona una secuencia por campañas cuando reduce los cambios sin alterar la producción", async () => {
+  const { buildPlanSchedule, comparePresentVsOptimizedSimulation, selectPlanSchedule } = await import("../app/lib/factory-simulation.ts");
+  const candidate = {
+    transportTime: 1,
+    products: ["A", "B"].map((code) => ({
+      code, quantity: 2, batchSize: 1, arrivalInterval: 1,
+      operations: [{ stage: 1, machine: "M", timePerUnit: 3000 }],
+    })),
+  };
+  const plan = [{ machine_code: "M", regular_capacity: 24000, overtime_capacity: 0, regular_used: 12000, overtime_used: 0 }];
+  const previous = comparePresentVsOptimizedSimulation(buildPlanSchedule(candidate), 24000);
+  const result = selectPlanSchedule(candidate, plan, 0);
+  assert.equal("error" in result, false);
+  assert.equal(result.validation.strategy, "por campañas");
+  assert.ok(result.comparison.optimized.makespan < previous.optimized.makespan);
+  assert.equal(result.comparison.optimized.changeovers, 1);
+  assert.deepEqual(result.comparison.presentConfig.products, result.comparison.optimizedConfig.products);
+  const snapshot = new FactorySimulation(result.comparison.optimizedConfig).advance(result.validation.horizon);
+  assert.equal(snapshot.finishedQuantity, 4);
 });
 
 test("rechaza capacidad excedida y máquinas duplicadas", async () => {

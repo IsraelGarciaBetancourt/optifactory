@@ -1,6 +1,6 @@
 "use client";
 
-import { ModuleGuide, ModuleRecovery } from "./ModuleGuide";
+import { ModuleRecovery } from "./ModuleRecovery";
 
 import { authenticatedFetch } from "../lib/api";
 
@@ -134,7 +134,6 @@ export function DemandSalesModule() {
       <div className="module-hero-copy"><p className="eyebrow">Módulo 03</p><div className="module-title-row"><span><TrendingUp size={23} /></span><h1>Demanda y ventas</h1></div><p>Revisa cuántos productos podrían pedir los clientes y a qué precio, con o sin contrato.</p></div>
       <span className="module-status available"><span className="connection-dot" />Operativo</span>
     </section>
-    <ModuleGuide moduleId="demand" />
 
     {data && <section className="active-source-strip"><Database size={17} /><div><small>Archivo activo</small><strong>{data.dataset.original_filename}</strong></div><span>{data.dataset.version}</span><span>Actualizado {formatDate(data.dataset.created_at)}</span><button type="button" onClick={loadCommercialData} disabled={isLoading} aria-label="Actualizar módulo"><RefreshCw size={16} className={isLoading ? "is-spinning" : ""} /></button></section>}
 
@@ -159,8 +158,6 @@ export function DemandSalesModule() {
       {activeTab === "non-contract" && <NonContractView data={data} products={nonContractProducts} markets={nonContractMarkets} selectedProduct={nonContractProduct} selectedMarket={nonContractMarket} scenario={scenario} series={nonContractSeries} onProductChange={setNonContractProduct} onMarketChange={setNonContractMarket} onScenarioChange={setScenario} />}
       {activeTab === "contract" && <ContractView data={data} customers={contractCustomers} products={contractProducts} selectedCustomer={contractCustomer} selectedProduct={contractProduct} scenario={scenario} series={contractSeries} onCustomerChange={setContractCustomer} onProductChange={setContractProduct} onScenarioChange={setScenario} />}
       {activeTab === "scenarios" && <ScenariosView data={data} />}
-
-      <section className="data-caveat commercial-caveat"><AlertTriangle size={18} /><div><strong>Demanda modelada, no ventas históricas</strong><p>Los valores son escenarios y pronósticos para planificación. No representan ventas realizadas ni producción histórica. Los precios se interpretan en USD por decisión del proyecto; la fuente original no declara la moneda.</p></div></section>
     </>}
   </div>;
 }
@@ -188,9 +185,9 @@ function NonContractView({ data, products, markets, selectedProduct, selectedMar
   return <section className="commercial-panel">
     <CommercialHeading eyebrow="Mercado abierto" title="Demanda sin contrato" description="Compara la demanda del escenario seleccionado con el precio registrado para cada periodo." />
     <div className="commercial-filters"><SelectField label="Producto" value={selectedProduct} options={products} onChange={onProductChange} /><SelectField label="Mercado" value={selectedMarket} options={markets} onChange={onMarketChange} /><ScenarioSelect scenarios={data.scenarios.map((item) => item.scenario)} value={scenario} onChange={onScenarioChange} /></div>
-    <div className="commercial-summary"><article><small>Demanda del escenario</small><strong>{formatNumber(totalDemand)}</strong><span>total del horizonte</span></article><article><small>Precio promedio</small><strong>{formatUsd(averagePrice, 4)}</strong><span>USD · supuesto del proyecto</span></article><article><small>Combinación</small><strong>{selectedProduct} · {selectedMarket}</strong><span>escenario {scenario}</span></article></div>
-    <CommercialChart data={series} bars={[{ key: "demand", name: "Demanda", color: "#3478dd" }]} line={{ key: "price", name: "Precio", color: "#e49a32" }} />
-    <CommercialTable headers={["Periodo", "Demanda", "Precio de venta USD"]} rows={series.map((item) => [item.period, formatNumber(item.demand), formatUsd(item.price, 4)])} />
+    <div className="commercial-summary"><article><small>Demanda del escenario</small><strong>{formatNumber(totalDemand)} m</strong><span>total del horizonte</span></article><article><small>Precio promedio</small><strong>{formatUsd(averagePrice, 4)}</strong><span>USD/m</span></article><article><small>Combinación</small><strong>{selectedProduct} · {selectedMarket}</strong><span>escenario {scenario}</span></article></div>
+    <CommercialChart data={series} bars={[{ key: "demand", name: "Demanda (m)", color: "#3478dd" }]} line={{ key: "price", name: "Precio (USD/m)", color: "#e49a32" }} />
+    <CommercialTable headers={["Periodo", "Demanda (m)", "Precio de venta (USD/m)"]} rows={series.map((item) => [item.period, formatNumber(item.demand), formatUsd(item.price, 4)])} />
   </section>;
 }
 
@@ -214,9 +211,9 @@ function ContractView({ data, customers, products, selectedCustomer, selectedPro
   return <section className="commercial-panel">
     <CommercialHeading eyebrow="Acuerdos comerciales" title="Pedidos previstos con contrato" description="Contrasta el pronóstico base con la demanda publicada para el escenario seleccionado." />
     <div className="commercial-filters"><SelectField label="Cliente" value={selectedCustomer} options={customers} onChange={onCustomerChange} /><SelectField label="Producto" value={selectedProduct} options={products} onChange={onProductChange} /><ScenarioSelect scenarios={data.scenarios.map((item) => item.scenario)} value={scenario} onChange={onScenarioChange} /></div>
-    <div className="commercial-summary"><article><small>Pronóstico total</small><strong>{formatNumber(forecastTotal)}</strong><span>horizonte completo</span></article><article><small>Demanda del escenario</small><strong>{formatNumber(demandTotal)}</strong><span>escenario {scenario}</span></article><article><small>Cliente y mercado</small><strong>{selectedCustomer} · {market}</strong><span>producto {selectedProduct}</span></article></div>
-    <CommercialChart data={series} bars={[{ key: "forecast", name: "Pronóstico", color: "#35bda8" }, { key: "demand", name: "Demanda", color: "#3478dd" }]} line={{ key: "price", name: "Precio base", color: "#e49a32" }} />
-    <CommercialTable headers={["Periodo", "Pronóstico", "Demanda", "Precio base USD", "Mercado"]} rows={series.map((item) => [item.period, formatNumber(item.forecast), formatNumber(item.demand), formatUsd(item.price, 4), item.market])} />
+    <div className="commercial-summary"><article><small>Pronóstico total</small><strong>{formatNumber(forecastTotal)} m</strong><span>horizonte completo</span></article><article><small>Demanda del escenario</small><strong>{formatNumber(demandTotal)} m</strong><span>escenario {scenario}</span></article><article><small>Cliente y mercado</small><strong>{selectedCustomer} · {market}</strong><span>producto {selectedProduct}</span></article></div>
+    <CommercialChart data={series} bars={[{ key: "forecast", name: "Pronóstico (m)", color: "#35bda8" }, { key: "demand", name: "Demanda (m)", color: "#3478dd" }]} line={{ key: "price", name: "Precio base (USD/m)", color: "#e49a32" }} />
+    <CommercialTable headers={["Periodo", "Pronóstico (m)", "Demanda (m)", "Precio base (USD/m)", "Mercado"]} rows={series.map((item) => [item.period, formatNumber(item.forecast), formatNumber(item.demand), formatUsd(item.price, 4), item.market])} />
   </section>;
 }
 
@@ -242,7 +239,7 @@ function ScenarioSelect({ scenarios, value, onChange }: { scenarios: number[]; v
 }
 
 function CommercialChart({ data, bars, line }: { data: object[]; bars: Array<{ key: string; name: string; color: string }>; line: { key: string; name: string; color: string } }) {
-  return <div className="commercial-chart"><ResponsiveContainer width="100%" height="100%"><ComposedChart data={data} margin={{ top: 10, right: 14, left: -12, bottom: 0 }}><CartesianGrid stroke="#e9edf3" strokeDasharray="3 3" /><XAxis dataKey="period" tick={{ fontSize: 12, fill: "#77869a" }} /><YAxis yAxisId="quantity" tick={{ fontSize: 12, fill: "#77869a" }} /><YAxis yAxisId="price" orientation="right" tick={{ fontSize: 12, fill: "#b17624" }} /><Tooltip /><Legend wrapperStyle={{ fontSize: "12px" }} />{bars.map((bar) => <Bar key={bar.key} yAxisId="quantity" dataKey={bar.key} name={bar.name} fill={bar.color} radius={[3, 3, 0, 0]} />)}<Line yAxisId="price" type="monotone" dataKey={line.key} name={line.name} stroke={line.color} strokeWidth={2} dot={{ r: 2 }} /></ComposedChart></ResponsiveContainer></div>;
+  return <div className="commercial-chart"><ResponsiveContainer width="100%" height="100%"><ComposedChart data={data} margin={{ top: 10, right: 14, left: -12, bottom: 0 }}><CartesianGrid stroke="#e9edf3" strokeDasharray="3 3" /><XAxis dataKey="period" tick={{ fontSize: 12, fill: "#77869a" }} /><YAxis yAxisId="quantity" unit=" m" tick={{ fontSize: 12, fill: "#77869a" }} /><YAxis yAxisId="price" orientation="right" tick={{ fontSize: 12, fill: "#b17624" }} /><Tooltip /><Legend wrapperStyle={{ fontSize: "12px" }} />{bars.map((bar) => <Bar key={bar.key} yAxisId="quantity" dataKey={bar.key} name={bar.name} fill={bar.color} radius={[3, 3, 0, 0]} />)}<Line yAxisId="price" type="monotone" dataKey={line.key} name={line.name} stroke={line.color} strokeWidth={2} dot={{ r: 2 }} /></ComposedChart></ResponsiveContainer></div>;
 }
 
 function CommercialTable({ headers, rows }: { headers: string[]; rows: Array<Array<string | number>> }) {

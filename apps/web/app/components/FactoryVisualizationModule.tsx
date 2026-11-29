@@ -1,23 +1,23 @@
 "use client";
 
-import { FocusBanner } from "./FocusBanner";
-import { ModuleGuide, ModuleRecovery } from "./ModuleGuide";
+import { ModuleRecovery } from "./ModuleRecovery";
 
 import dynamic from "next/dynamic";
 import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Box, Pause, Play, RotateCcw, Scale, Square } from "lucide-react";
 import { authenticatedFetch } from "../lib/api";
 import {
-  comparePresentVsOptimizedSimulation,
   computeSimulationKpis,
   FactorySimulation,
+  type PlanScheduleValidation,
   type PresentVsOptimizedSimulationReport,
   type SimulationConfig,
   type SimulationInterval,
   type SimulationSnapshot,
   type TransferEvent,
 } from "../lib/factory-simulation";
-import { timeLabels, type ProjectUnits } from "../lib/project-units";
+import { CHANGEOVER_TIME_IMPROVED, CHANGEOVER_TIME_PRESENT } from "../lib/operational-assumptions";
+import { formatHours, secondsPerHour } from "../lib/project-units";
 import type { ProductionResourcesOverview } from "../lib/production-resources-types";
 import type { OptimizationRunDetail, ProductionOptimizationOverview } from "../lib/production-optimization-types";
 import type { CameraPreset, SceneMachine } from "./factory-3d/FactoryScene";
@@ -71,7 +71,11 @@ export function FactoryVisualizationModule() {
   const [transfers, setTransfers] = useState<TransferEvent[]>([]);
   const [playing, setPlaying] = useState(false);
   const [playbackDuration, setPlaybackDuration] = useState(60);
-  const [validation, setValidation] = useState<{ horizon: number; completion: number } | null>(null);
+  const [validation, setValidation] = useState<PlanScheduleValidation | null>(null);
+  const simulatedDuration = (simMode === "present" ? comparison?.present.makespan : comparison?.optimized.makespan) ?? 0;
+  const overrun = validation ? Math.max(0, simulatedDuration - validation.horizon) : 0;
+  const durationDifference = comparison ? comparison.optimized.makespan - comparison.present.makespan : 0;
+  const durationDifferencePct = comparison?.present.makespan ? durationDifference / comparison.present.makespan * 100 : 0;
 
   useEffect(() => {
     let alive = true;
@@ -121,8 +125,7 @@ export function FactoryVisualizationModule() {
     let previous = performance.now();
     const timer = window.setInterval(() => {
       const now = performance.now();
-      const targetSpan = Math.max(validation?.completion ?? 1, comparison ? Math.max(comparison.present.makespan, comparison.optimized.makespan) : 1);
-      const delta = Math.max(0, (now - previous) / 1000) * (targetSpan / playbackDuration);
+      const delta = Math.max(0, (now - previous) / 1000) * (Math.max(simulatedDuration, 1) / playbackDuration);
       previous = now;
       if (!engine.current) return;
       const next = engine.current.advance(delta);
@@ -133,9 +136,9 @@ export function FactoryVisualizationModule() {
       if (next.complete || next.blocked) setPlaying(false);
     }, 100);
     return () => window.clearInterval(timer);
-  }, [playing, playbackDuration, validation, comparison]);
+  }, [playing, playbackDuration, simulatedDuration]);
 
-  function launchWithMode(rawBase: SimulationConfig, mode: SimMode, checked: { horizon: number; completion: number }, report: PresentVsOptimizedSimulationReport) {
+  function launchWithMode(rawBase: SimulationConfig, mode: SimMode, checked: PlanScheduleValidation, report: PresentVsOptimizedSimulationReport) {
     const activeCfg = mode === "present" ? report.presentConfig : report.optimizedConfig;
     const instance = new FactorySimulation(activeCfg);
     engine.current = instance;
@@ -150,8 +153,7 @@ export function FactoryVisualizationModule() {
     setPlaying(!initial.complete && !initial.blocked);
   }
 
-  function startSimulation(next: SimulationConfig, checked: { horizon: number; completion: number }) {
-    const report = comparePresentVsOptimizedSimulation(next, checked.horizon);
+  function startSimulation(next: SimulationConfig, checked: PlanScheduleValidation, report: PresentVsOptimizedSimulationReport) {
     setComparison(report);
     launchWithMode(next, simMode, checked, report);
   }
@@ -186,6 +188,7 @@ export function FactoryVisualizationModule() {
   }
 
   const validRun = run?.dataset_id === resources?.dataset.id ? run : null;
+  const runOptions = validRun?.input_snapshot.model_options as { changeover_time_per_lot?: string | number } | undefined;
   const sceneMachines = useMemo<SceneMachine[]>(() => {
     if (!resources) return [];
     const associated = new Set(config ? config.products.flatMap((p) => p.operations.map((op) => op.machine)) : resources.products.find((item) => item.product_code === product)?.machines.map((item) => item.machine_code) ?? []);
@@ -205,8 +208,9 @@ export function FactoryVisualizationModule() {
   const selectedMachine = resources?.machines.find((item) => item.machine_code === machine);
   const selectedPlan = validRun?.machine_plans.find((item) => item.machine_code === machine && item.period === period);
   const simMachine = snapshot?.machines[machine];
-  const units = validRun?.input_snapshot.units as ProjectUnits | undefined;
-  const timeUnit = units?.time_unit ? timeLabels[units.time_unit] ?? "Sin confirmar" : "No registradas";
+  const simulationProgress = snapshot?.complete
+    ? 100
+    : Math.min(100, (snapshot?.time ?? 0) / Math.max(simulatedDuration, 1) * 100);
   const busy = snapshot ? Object.values(snapshot.machines).filter((item) => item.processing).length : 0;
   const expectedLots = config?.products.reduce((sum, item) => sum + Math.ceil(item.quantity / item.batchSize), 0) ?? 0;
   const expectedQuantity = config?.products.reduce((sum, item) => sum + item.quantity, 0) ?? 0;
@@ -223,15 +227,6 @@ export function FactoryVisualizationModule() {
         </div>
         <span className="module-status available"><span className="connection-dot" />3D DES + Mantenimiento</span>
       </section>
-      <ModuleGuide moduleId="simulation" />
-      <FocusBanner />
-
-      <section className="data-caveat">
-        <div>
-          <strong>Fábrica virtual con eventos discretos</strong>
-          <p>{resources?.simulation ? "Las rutas, ubicaciones y parámetros se cargaron del Excel; sus asignaciones propuestas deben validarse con la fábrica." : "El dataset activo no incluye datos de simulación. Importa y activa el Excel actualizado desde el módulo ETL."} Puedes alternar entre el modo <strong>Antes (Presente: sin mantenimiento preventivo, cambio lento)</strong> y <strong>Ahora (Optimizado: mantenimiento predictivo y cambio ágil)</strong>.</p>
-        </div>
-      </section>
 
       {(error || overviewError || runError) && <section className="resource-state error" role="alert">{error || overviewError || runError}</section>}
       {!resources && !error && <section className="resource-state">Cargando el catálogo de la fábrica…</section>}
@@ -240,11 +235,11 @@ export function FactoryVisualizationModule() {
         <>
           <section className="optimization-panel factory-context">
             <div className="factory-context-heading">
-              <div><p className="eyebrow">Paso 1 · Elige el plan y modo operativo</p><h2>Elige el plan que quieres representar</h2><p>La producción del periodo elegido se usará como cantidad inicial de cada producto.</p></div>
+              <div><p className="eyebrow">Paso 1 · Elige el plan y modo operativo</p><h2>Elige el plan que quieres representar</h2><p>Se simula la producción del mes seleccionado. El plan abarca {resources.periods.length} meses.</p></div>
               <span>{resources.machines.length} máquinas en el catálogo</span>
             </div>
             <div className="factory-controls">
-              <label>Periodo del plan<select disabled={Boolean(snapshot)} value={period} onChange={(e) => setPeriod(Number(e.target.value))}>{resources.periods.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
+              <label>Mes del plan<select disabled={Boolean(snapshot)} value={period} onChange={(e) => setPeriod(Number(e.target.value))}>{resources.periods.map((item) => <option key={item} value={item}>Mes {item}</option>)}</select></label>
               <label>Plan de producción<select disabled={Boolean(snapshot)} value={runId} onChange={(e) => setRunId(e.target.value)}><option value="">Selecciona un plan</option>{overview?.recent_runs.filter((item) => item.status === "succeeded" && item.dataset_id === resources.dataset.id).map((item) => <option key={item.id} value={item.id}>Escenario {item.scenario} · {item.id.slice(0, 8)} · {new Date(item.created_at).toLocaleString("es-PE")}</option>)}</select></label>
               <label>
                 Modo Simulador (Antes vs. Ahora)
@@ -254,7 +249,7 @@ export function FactoryVisualizationModule() {
                 </select>
               </label>
             </div>
-            <p className="factory-hint">Unidad de tiempo registrada en el plan: {timeUnit}. {snapshot ? "Puedes cambiar el modo Antes/Ahora directamente para comparar comportamientos." : "Se comprueba que las cantidades coincidan con el plan antes de iniciar."}</p>
+            <p className="factory-hint">Duración simulada y ventana operativa en horas. {snapshot ? "Puedes cambiar el modo Antes/Ahora para comparar comportamientos." : "Las cantidades deben coincidir con el plan."}</p>
           </section>
 
           {validRun ? (
@@ -268,6 +263,7 @@ export function FactoryVisualizationModule() {
                 locked={Boolean(snapshot)}
                 planned={planned}
                 machinePlan={validRun.machine_plans.filter((item) => item.period === period)}
+                plannedSetupTime={Number(runOptions?.changeover_time_per_lot ?? 0)}
                 onStart={startSimulation}
               />
             ) : (
@@ -283,32 +279,32 @@ export function FactoryVisualizationModule() {
           {comparison && (
             <section className="sim-compare-strip" aria-label="Comparativo directo Antes vs Ahora en simulador 3D">
               <article>
-                <small><Scale size={14} style={{ display: "inline" }} /> Antes (Correctivo + cambio 14,400)</small>
-                <strong style={{ display: "block", fontSize: 18, margin: "6px 0", color: "#b91c3c" }}>{format(comparison.present.makespan)} u. tiempo</strong>
+                <small><Scale size={14} style={{ display: "inline" }} /> Antes · Correctivo + cambio de {formatHours(CHANGEOVER_TIME_PRESENT)}</small>
+                <strong style={{ display: "block", fontSize: 18, margin: "6px 0", color: "#b91c3c" }}>{formatHours(comparison.present.makespan)}</strong>
                 <p style={{ margin: 0, fontSize: 12, color: "#4b5f79" }}>
                   {comparison.present.exceedsHorizonPct > 0
                     ? `Antes excede la ventana en ${format(comparison.present.exceedsHorizonPct)} % · `
                     : "Cumple dentro de la ventana · "}
-                  {comparison.present.breakdowns} fallas ({format(comparison.present.downtime)} paradas) · {comparison.present.changeovers} cambios · Durabilidad {format(comparison.present.avgDurabilityPct)}% · Costo {usd(comparison.present.estimatedOperationalCost)}
+                  {comparison.present.breakdowns} fallas ({formatHours(comparison.present.downtime)}-máquina) · {comparison.present.changeovers} cambios · Durabilidad {format(comparison.present.avgDurabilityPct)}% · Costo {usd(comparison.present.estimatedOperationalCost)}
                 </p>
               </article>
               <article>
-                <small>Ahora (Predictivo + SMED 7,200)</small>
-                <strong style={{ display: "block", fontSize: 18, margin: "6px 0", color: "#0f62fe" }}>{format(comparison.optimized.makespan)} u. tiempo</strong>
+                <small>Ahora · Predictivo + cambio de {formatHours(CHANGEOVER_TIME_IMPROVED)}</small>
+                <strong style={{ display: "block", fontSize: 18, margin: "6px 0", color: "#0f62fe" }}>{formatHours(comparison.optimized.makespan)}</strong>
                 <p style={{ margin: 0, fontSize: 12, color: "#4b5f79" }}>
                   {comparison.optimized.exceedsHorizonPct > 0
                     ? `Excede la ventana en ${format(comparison.optimized.exceedsHorizonPct)} % · `
                     : "Cumple dentro de la ventana · "}
-                  {comparison.optimized.breakdowns} fallas ({format(comparison.optimized.downtime)} paradas) · {comparison.optimized.changeovers} cambios · Durabilidad {format(comparison.optimized.avgDurabilityPct)}% · Costo {usd(comparison.optimized.estimatedOperationalCost)}
+                  {comparison.optimized.breakdowns} fallas ({formatHours(comparison.optimized.downtime)}-máquina) · {comparison.optimized.changeovers} cambios · Durabilidad {format(comparison.optimized.avgDurabilityPct)}% · Costo {usd(comparison.optimized.estimatedOperationalCost)}
                 </p>
               </article>
               <article style={{ background: "linear-gradient(145deg, rgba(235,251,248,0.92), rgba(240,248,255,0.9))" }}>
-                <small>Beneficio demostrado en simulación</small>
+                <small>Diferencia de costo estimado</small>
                 <strong style={{ display: "block", fontSize: 18, margin: "6px 0", color: "#0d9488" }}>
                   {comparison.savings.costSaved >= 0 ? "+" : ""}{usd(comparison.savings.costSaved)} ({format(comparison.savings.costSavedPct)}%)
                 </strong>
                 <p style={{ margin: 0, fontSize: 12, color: "#4b5f79" }}>
-                  −{format(comparison.savings.timeSaved)} tiempo ({format(comparison.savings.timeSavedPct)}%) · {comparison.savings.breakdownsAvoided} fallas evitadas · +{format(comparison.savings.durabilityGainPct)} pts durabilidad
+                  Variación de duración: {formatHours(durationDifference)} ({format(durationDifferencePct)}%) · {comparison.savings.breakdownsAvoided} fallas evitadas · +{format(comparison.savings.durabilityGainPct)} pts durabilidad
                 </p>
               </article>
             </section>
@@ -323,25 +319,27 @@ export function FactoryVisualizationModule() {
               </div>
               <div className="factory-stage-actions">
                 {snapshot && !snapshot.complete && !snapshot.blocked && <button type="button" onClick={() => setPlaying(!playing)}>{playing ? <Pause size={15} /> : <Play size={15} />}{playing ? "Pausar" : "Continuar"}</button>}
-                {snapshot && !snapshot.complete && !snapshot.blocked && <button type="button" onClick={advanceSimulation}>Avanzar 10 % del periodo</button>}
+                {snapshot && !snapshot.complete && !snapshot.blocked && <button type="button" onClick={advanceSimulation}>Avanzar 10 % de la ventana</button>}
                 {snapshot && <button type="button" onClick={resetSimulation}><Square size={14} />Terminar y configurar de nuevo</button>}
-                <label className="factory-speed">Duración de reproducción<select value={playbackDuration} onChange={(e) => setPlaybackDuration(Number(e.target.value))}><option value={30}>30 segundos</option><option value={60}>1 minuto</option><option value={120}>2 minutos</option><option value={300}>5 minutos</option></select></label>
+                <label className="factory-speed">Duración de la animación<select value={playbackDuration} onChange={(e) => setPlaybackDuration(Number(e.target.value))}><option value={30}>30 segundos</option><option value={60}>1 minuto</option><option value={120}>2 minutos</option><option value={300}>5 minutos</option></select></label>
               </div>
             </div>
 
             {validation && (
-              <details className="factory-validation">
-                <summary>Secuencia comprobada para el plan · ver detalle</summary>
-                <p>Secuencia base sin fallas termina en {format(validation.completion)} de {format(validation.horizon)} unidades de tiempo del modelo. El modo <strong>{simMode === "present" ? "Antes (Presente)" : "Ahora (Optimizado)"}</strong> incorpora tiempos de cambio y eventos de mantenimiento/desgaste.</p>
+              <details className={overrun > 0.01 ? "factory-material-warning" : "factory-validation"}>
+                <summary>{overrun > 0.01
+                  ? `El modo seleccionado excede la ventana en ${formatHours(overrun)}`
+                  : "El modo seleccionado cabe en la ventana simulada"}</summary>
+                <p>Secuencia {validation.strategy}. La secuencia base termina en {formatHours(validation.completion)} antes de simular cambios y paradas. Ambos modos usan las mismas cantidades, rutas y llegadas.</p>
               </details>
             )}
 
             <div className="factory-sim-metrics">
-              <div><small>Avance del tiempo</small><strong>{validation && snapshot ? `${format(Math.min(100, snapshot.time / Math.max(validation.horizon, 1) * 100))} %` : "0 %"}</strong><span>Tiempo: {format(snapshot?.time ?? 0)}</span></div>
-              <div><small>Lotes terminados</small><strong>{snapshot?.finished ?? 0}{config ? ` / ${expectedLots}` : ""}</strong><span>{format(snapshot?.finishedQuantity ?? 0)}{config ? ` / ${format(expectedQuantity)}` : ""} u.</span></div>
+              <div><small>Avance de la simulación</small><strong>{format(simulationProgress)} %</strong><span>{formatHours(snapshot?.time ?? 0)} simuladas{validation ? ` · ventana de ${formatHours(validation.horizon)}` : ""}</span></div>
+              <div><small>Lotes terminados</small><strong>{snapshot?.finished ?? 0}{config ? ` / ${expectedLots}` : ""}</strong><span>{format(snapshot?.finishedQuantity ?? 0)}{config ? ` / ${format(expectedQuantity)}` : ""} m</span></div>
               <div><small>Máquinas ocupadas / Cola</small><strong>{busy} / {waiting}</strong><span>Lotes ingresados: {snapshot?.arrived ?? 0}</span></div>
-              <div><small>Cambios de formato</small><strong>{snapshot?.totalChangeovers ?? 0}</strong><span>Tiempo cambio: {format(snapshot?.totalChangeoverTime ?? 0)}</span></div>
-              <div><small>Fallas / Durabilidad</small><strong>{snapshot?.totalBreakdowns ?? 0} · {format(snapshot?.avgDurabilityPct ?? 100)}%</strong><span>Paradas: {format(snapshot?.totalDowntime ?? 0)} · {usd(snapshot?.maintenanceCost ?? 0)}</span></div>
+              <div><small>Cambios de formato</small><strong>{snapshot?.totalChangeovers ?? 0}</strong><span>{formatHours(snapshot?.totalChangeoverTime ?? 0)}-máquina acumuladas</span></div>
+              <div><small>Fallas / Durabilidad</small><strong>{snapshot?.totalBreakdowns ?? 0} · {format(snapshot?.avgDurabilityPct ?? 100)}%</strong><span>Paradas: {formatHours(snapshot?.totalDowntime ?? 0)}-máquina · {usd(snapshot?.maintenanceCost ?? 0)}</span></div>
             </div>
 
             {snapshot && snapshot.lots.some((lot) => lot.status === "waiting_material") && (
@@ -435,18 +433,18 @@ export function FactoryVisualizationModule() {
                   <p className="eyebrow">Comparativo completo en eventos discretos</p>
                   <h2>Antes vs. Ahora lado a lado (Gantt y KPIs por máquina)</h2>
                 </div>
-                <span>Ventana plan: {format(comparison.horizonUsed)} u.</span>
+                <span>Ventana operativa del mes: {formatHours(comparison.horizonUsed)}</span>
               </div>
               <div className="sim-compare-grid">
                 <SimulationGantt
-                  title="Antes · Correctivo + cambio lento (14,400 u.)"
+                  title={`Antes · Correctivo + cambio de ${formatHours(CHANGEOVER_TIME_PRESENT)}`}
                   intervals={comparison.presentTimeline}
                   products={config.products.map((p) => p.code)}
                   horizon={comparison.horizonUsed}
                   maxTime={Math.max(comparison.present.makespan, comparison.optimized.makespan, comparison.horizonUsed)}
                 />
                 <SimulationGantt
-                  title="Ahora · Predictivo + SMED (7,200 u.)"
+                  title={`Ahora · Predictivo + cambio de ${formatHours(CHANGEOVER_TIME_IMPROVED)}`}
                   intervals={comparison.optimizedTimeline}
                   products={config.products.map((p) => p.code)}
                   horizon={comparison.horizonUsed}
@@ -465,12 +463,12 @@ export function FactoryVisualizationModule() {
                     </tr>
                   </thead>
                   <tbody>
-                    <tr><td><strong>Makespan total</strong></td><td>{format(comparison.present.makespan)}</td><td>{format(comparison.optimized.makespan)}</td><td>−{format(comparison.savings.timeSaved)} ({format(comparison.savings.timeSavedPct)}%)</td></tr>
+                    <tr><td><strong>Duración simulada del mes</strong></td><td>{formatHours(comparison.present.makespan)}</td><td>{formatHours(comparison.optimized.makespan)}</td><td>{formatHours(durationDifference)} ({format(durationDifferencePct)}%)</td></tr>
                     <tr><td><strong>Cumplimiento ventana</strong></td><td>{comparison.present.exceedsHorizonPct > 0 ? `Excede ${format(comparison.present.exceedsHorizonPct)} %` : "Dentro de ventana"}</td><td>{comparison.optimized.exceedsHorizonPct > 0 ? `Excede ${format(comparison.optimized.exceedsHorizonPct)} %` : "Dentro de ventana"}</td><td>—</td></tr>
-                    <tr><td><strong>Lead time promedio por lote</strong></td><td>{format(comparison.presentKpis.avgLeadTime)}</td><td>{format(comparison.optimizedKpis.avgLeadTime)}</td><td>{format(comparison.optimizedKpis.avgLeadTime - comparison.presentKpis.avgLeadTime)}</td></tr>
+                    <tr><td><strong>Tiempo promedio por lote</strong></td><td>{formatHours(comparison.presentKpis.avgLeadTime)}</td><td>{formatHours(comparison.optimizedKpis.avgLeadTime)}</td><td>{formatHours(comparison.optimizedKpis.avgLeadTime - comparison.presentKpis.avgLeadTime)}</td></tr>
                     <tr><td><strong>Cuello de botella simulado</strong></td><td>{comparison.presentKpis.bottleneck ? `${comparison.presentKpis.bottleneck.machine} (${format(comparison.presentKpis.bottleneck.utilization * 100)}%)` : "—"}</td><td>{comparison.optimizedKpis.bottleneck ? `${comparison.optimizedKpis.bottleneck.machine} (${format(comparison.optimizedKpis.bottleneck.utilization * 100)}%)` : "—"}</td><td>—</td></tr>
-                    <tr><td><strong>Fallas y tiempo detenido</strong></td><td>{comparison.present.breakdowns} ({format(comparison.present.downtime)})</td><td>{comparison.optimized.breakdowns} ({format(comparison.optimized.downtime)})</td><td>{comparison.savings.breakdownsAvoided} fallas evitadas</td></tr>
-                    <tr><td><strong>Cambios de formato</strong></td><td>{comparison.present.changeovers} ({format(comparison.present.changeoverTime)})</td><td>{comparison.optimized.changeovers} ({format(comparison.optimized.changeoverTime)})</td><td>−{format(comparison.present.changeoverTime - comparison.optimized.changeoverTime)}</td></tr>
+                    <tr><td><strong>Fallas y tiempo detenido acumulado</strong></td><td>{comparison.present.breakdowns} ({formatHours(comparison.present.downtime)}-máquina)</td><td>{comparison.optimized.breakdowns} ({formatHours(comparison.optimized.downtime)}-máquina)</td><td>{comparison.savings.breakdownsAvoided} fallas evitadas</td></tr>
+                    <tr><td><strong>Cambios de formato y tiempo acumulado</strong></td><td>{comparison.present.changeovers} ({formatHours(comparison.present.changeoverTime)}-máquina)</td><td>{comparison.optimized.changeovers} ({formatHours(comparison.optimized.changeoverTime)}-máquina)</td><td>{formatHours(comparison.optimized.changeoverTime - comparison.present.changeoverTime)}-máquina</td></tr>
                     <tr><td><strong>Durabilidad media restante</strong></td><td>{format(comparison.present.avgDurabilityPct)} %</td><td>{format(comparison.optimized.avgDurabilityPct)} %</td><td>+{format(comparison.savings.durabilityGainPct)} pts</td></tr>
                     <tr><td><strong>Costo operativo (prog. + rep. + setup)</strong></td><td>{usd(comparison.present.estimatedOperationalCost)}</td><td>{usd(comparison.optimized.estimatedOperationalCost)}</td><td>{comparison.savings.costSaved >= 0 ? "+" : ""}{usd(comparison.savings.costSaved)}</td></tr>
                   </tbody>
@@ -506,7 +504,7 @@ export function FactoryVisualizationModule() {
               </div>
               {liveKpis && (
                 <p className="factory-hint">
-                  En vivo al instante {format(snapshot?.time ?? 0)}: Throughput {format(liveKpis.throughput)} u./tiempo · Lead time medio {format(liveKpis.avgLeadTime)} · Cuello de botella {liveKpis.bottleneck ? `${liveKpis.bottleneck.machine} (${format(liveKpis.bottleneck.utilization * 100)}%)` : "—"}.
+                  Tras {formatHours(snapshot?.time ?? 0)} de simulación, se completan {format(liveKpis.throughput * secondsPerHour)} m/h en promedio. Tiempo medio por lote {formatHours(liveKpis.avgLeadTime)} · Cuello de botella {liveKpis.bottleneck ? `${liveKpis.bottleneck.machine} (${format(liveKpis.bottleneck.utilization * 100)}%)` : "—"}.
                 </p>
               )}
             </section>

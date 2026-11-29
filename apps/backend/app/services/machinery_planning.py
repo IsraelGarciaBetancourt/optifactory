@@ -19,7 +19,7 @@ ZERO = Decimal("0")
 
 MACHINERY_PLANNING_ASSUMPTIONS = {
     "planning_level": "Planificación agregada por máquina y periodo",
-    "source_unit_rule": "Tiempos y capacidades conservan la escala numérica compatible del archivo fuente; la unidad física no está confirmada.",
+    "source_unit_rule": "El proyecto interpreta los tiempos y capacidades en segundos. Se conservan los valores del archivo.",
     "critical_threshold_pct": CRITICAL_THRESHOLD,
     "high_load_threshold_pct": HIGH_LOAD_THRESHOLD,
     "load_formula": "carga = producción planificada × tiempo de proceso del producto en la máquina",

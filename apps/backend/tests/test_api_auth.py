@@ -86,27 +86,30 @@ def test_viewer_can_read_but_only_admin_can_start_jobs_or_change_datasets() -> N
     engine.dispose()
 
 
-def test_project_units_require_admin_to_edit_and_reject_invalid_values() -> None:
+def test_project_units_are_fixed_and_require_authentication() -> None:
+    from app.models.project_settings import ProjectUnits
     from app.services.project_units import get_project_units
     engine = create_engine("sqlite+pysqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Base.metadata.create_all(engine)
     with Session(engine) as db:
         viewer = User(id=uuid4(), username="reader", email="reader@example.org", hashed_password="unused", role="viewer", is_active=True)
         admin = User(id=uuid4(), username="editor", email="editor@example.org", hashed_password="unused", role="admin", is_active=True)
-        db.add_all([viewer, admin]); db.commit()
+        db.add_all([viewer, admin, ProjectUnits(id=1, time_unit="minutes", quantity_unit="units")]); db.commit()
         admin_token, viewer_token = create_access_token(admin), create_access_token(viewer)
         app.dependency_overrides[get_db] = lambda: db
         try:
-            body = b'{"time_unit":"hours","quantity_unit":"meters"}'
+            body = b'{"time_unit":"seconds","quantity_unit":"meters"}'
             assert request("GET", "/api/v1/settings/units") in (401, 403)
             assert request("GET", "/api/v1/settings/units", viewer_token) == 200
             assert request("PUT", "/api/v1/settings/units", viewer_token, body) == 403
-            assert get_project_units(db)["time_unit"] == "unconfirmed"
             assert request("PUT", "/api/v1/settings/units", admin_token, body) == 200
-            assert get_project_units(db) == {"currency": "USD", "time_unit": "hours", "quantity_unit": "meters"}
-            assert request("PUT", "/api/v1/settings/units", admin_token, b'{"time_unit":"invalid","quantity_unit":"meters"}') == 422
-            assert get_project_units(db)["time_unit"] == "hours"
-            assert request("PUT", "/api/v1/settings/units", admin_token, b'{"time_unit":"hours","quantity_unit":"meters","currency":"EUR"}') == 422
+            for unsupported in (
+                b'{"time_unit":"minutes","quantity_unit":"meters"}',
+                b'{"time_unit":"seconds","quantity_unit":"units"}',
+                b'{"time_unit":"seconds","quantity_unit":"meters","currency":"EUR"}',
+            ):
+                assert request("PUT", "/api/v1/settings/units", admin_token, unsupported) == 422
+            assert get_project_units(db) == {"currency": "USD", "time_unit": "seconds", "quantity_unit": "meters"}
         finally:
             app.dependency_overrides.clear()
     engine.dispose()

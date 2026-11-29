@@ -1,6 +1,7 @@
 "use client";
 
 import type { SimulationInterval } from "../../lib/factory-simulation";
+import { formatHours } from "../../lib/project-units";
 
 const lotColors = ["#f5b744", "#62c6b9", "#e98875", "#9d8bd2", "#6498d6"];
 
@@ -52,7 +53,7 @@ export function SimulationGantt({
     <div className="sim-gantt">
       <div className="sim-gantt-head">
         <strong>{title}</strong>
-        <span>Horizonte escala: {Math.round(computedMax).toLocaleString("es-PE")} u.</span>
+        <span>Escala de tiempo: {formatHours(computedMax)}</span>
       </div>
       {machines.length === 0 ? (
         <p style={{ margin: "10px 0 0", fontSize: 12, color: "#4b5f79" }}>Inicia la simulación para ver la línea de tiempo por máquina.</p>
@@ -66,8 +67,8 @@ export function SimulationGantt({
               return (
                 <g key={frac}>
                   <line x1={x} y1={topPad - 4} x2={x} y2={svgHeight - 16} stroke="#e2e8f0" strokeDasharray="3 3" />
-                  <text x={x} y={14} textAnchor="middle" fill="#64748b" fontSize="9.5">
-                    {Math.round(tVal).toLocaleString("es-PE")}
+                  <text x={x} y={14} textAnchor={frac === 1 ? "end" : "middle"} fill="#64748b" fontSize="9.5">
+                    {formatHours(tVal)}
                   </text>
                 </g>
               );
@@ -103,7 +104,7 @@ export function SimulationGantt({
                     : productColorMap.get(item.product ?? "") ?? "#0f62fe";
               return (
                 <rect key={`${item.machine}-${idx}`} x={x1} y={y} width={width} height={rowHeight - 7} rx={3} fill={fill} opacity={0.92}>
-                  <title>{`${item.machine} · ${item.kind === "breakdown" ? "Parada" : item.kind === "changeover" ? "Cambio" : `Prod. ${item.product ?? ""}`} (${Math.round(item.start)}–${Math.round(item.end)})`}</title>
+                  <title>{`${item.machine} · ${item.kind === "breakdown" ? "Parada" : item.kind === "changeover" ? "Cambio" : `Prod. ${item.product ?? ""}`} (${formatHours(item.start)}–${formatHours(item.end)})`}</title>
                 </rect>
               );
             })}
@@ -112,8 +113,8 @@ export function SimulationGantt({
             {horizon !== undefined && horizon > 0 && horizon <= computedMax && (
               <g>
                 <line x1={toX(horizon)} y1={topPad - 4} x2={toX(horizon)} y2={svgHeight - 8} stroke="#e11d48" strokeWidth="1.5" strokeDasharray="5 3" />
-                <text x={toX(horizon)} y={svgHeight - 2} textAnchor="middle" fill="#b91c3c" fontSize="9.5" fontWeight="700">
-                  Ventana ({Math.round(horizon).toLocaleString("es-PE")})
+                <text x={toX(horizon)} y={svgHeight - 2} textAnchor={horizon > computedMax * 0.9 ? "end" : "middle"} fill="#b91c3c" fontSize="9.5" fontWeight="700">
+                  Ventana ({formatHours(horizon)})
                 </text>
               </g>
             )}

@@ -5,6 +5,7 @@ import math
 from collections import defaultdict
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
+from itertools import islice
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -395,7 +396,7 @@ def _validate_references(session: Session, dataset_import: DatasetImport, blocks
                     dataset_import,
                     severity="fatal",
                     rule_code="UNKNOWN_REFERENCE",
-                    message=f"{column} referencia un valor inexistente en {parent_table}.",
+                    message=f"{column} {payload[column]} referencia un valor inexistente en {parent_table}.",
                     block=blocks.get(table_name),
                     source_row=source_row,
                     source_column=column,
@@ -436,6 +437,60 @@ def _validate_periods(session: Session, dataset_import: DatasetImport, blocks: d
                     source_column="Period",
                     raw_value=period,
                 )
+
+
+def _validate_model_inputs(session: Session, dataset_import: DatasetImport, blocks: dict[str, ImportBlock]) -> None:
+    price_rules = (
+        ("Sales_Contract_Demands", "Forecast_Contract_Demands", ("Product", "Customer", "Period")),
+        ("Sales_NonContract_Demands", "Details_NonContract_Demands", ("Product", "Market", "Period")),
+    )
+    tables = {"Machines", "Periods", "Op_Capacities"}
+    tables.update(name for demand, prices, _ in price_rules for name in (demand, prices))
+    records = defaultdict(list)
+    for table, row, payload in session.execute(
+        select(DatasetRecord.source_table_name, DatasetRecord.source_row, DatasetRecord.payload)
+        .where(DatasetRecord.import_id == dataset_import.id, DatasetRecord.source_table_name.in_(tables))
+        .order_by(DatasetRecord.source_row)
+    ):
+        records[table].append((row, payload))
+
+    if records["Periods"]:
+        period_count = records["Periods"][0][1]["N_periods"]
+        machines = {record["Machine"] for _, record in records["Machines"]}
+        available = {
+            (record["Machine"], record["Period"])
+            for _, record in records["Op_Capacities"]
+            if record["Machine"] in machines and record["Period"] <= period_count
+        }
+        missing_count = len(machines) * period_count - len(available)
+        if missing_count:
+            missing = (
+                f"{machine} (periodo {period})"
+                for machine in sorted(machines)
+                for period in range(1, period_count + 1)
+                if (machine, period) not in available
+            )
+            examples = ", ".join(islice(missing, 5))
+            _issue(
+                session, dataset_import, severity="fatal", rule_code="MISSING_MACHINE_CAPACITY",
+                message=f"Faltan {missing_count} capacidades por máquina y periodo en Op_Capacities: {examples}.",
+                block=blocks.get("Op_Capacities"),
+            )
+
+    for demand, prices, fields in price_rules:
+        priced_keys = {tuple(record[field] for field in fields) for _, record in records[prices]}
+        for row, record in records[demand]:
+            key = tuple(record[field] for field in fields)
+            if key in priced_keys:
+                continue
+            missing_key = ", ".join(str(value) for value in key)
+            _issue(
+                session, dataset_import, severity="fatal", rule_code="MISSING_DEMAND_PRICE",
+                message=f"Falta el precio de {missing_key} en {prices} para esta demanda.",
+                block=blocks.get(demand), source_row=row,
+            )
+            # A missing price affects every scenario for this key. Report it once.
+            priced_keys.add(key)
 
 
 def _normalise_probabilities(session: Session, dataset_import: DatasetImport, blocks: dict[str, ImportBlock]) -> None:
@@ -712,6 +767,7 @@ def process_import(session: Session, import_id: UUID) -> DatasetImport:
     _finish_blocks(blocks, stats)
     _validate_references(session, dataset_import, blocks)
     _validate_periods(session, dataset_import, blocks)
+    _validate_model_inputs(session, dataset_import, blocks)
     _normalise_probabilities(session, dataset_import, blocks)
     try:
         baseline = {
