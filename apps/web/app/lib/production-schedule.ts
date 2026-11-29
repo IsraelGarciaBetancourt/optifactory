@@ -63,7 +63,17 @@ export function scheduleProductionMonth(
     }
     const setupCost = result.totalChangeovers * setupRate;
     const repairCost = result.maintenanceCost;
-    return { config: candidate, completion: result.time, usage, setupCost, repairCost, cost: usageCost + setupCost + repairCost };
+    return {
+      config: candidate,
+      completion: result.time,
+      usage,
+      setupCost,
+      repairCost,
+      breakdowns: result.totalBreakdowns,
+      downtime: result.totalDowntime,
+      changeovers: result.totalChangeovers,
+      cost: usageCost + setupCost + repairCost,
+    };
   }
 
   for (const order of productionOrders(products)) {
@@ -93,3 +103,85 @@ export function scheduleProductionMonth(
   }
   return best;
 }
+
+export function evaluateConventionalMonth(
+  config: SimulationConfig,
+  machines: ScheduledMachine[],
+  horizon: number,
+  setupRate: number,
+) {
+  if (!config.products.length) {
+    return {
+      config: null,
+      completion: 0,
+      completedWithinHorizon: true,
+      finishedWithinHorizon: 0,
+      expectedQuantity: 0,
+      overrunSeconds: 0,
+      usage: {},
+      setupCost: 0,
+      repairCost: 0,
+      breakdowns: 0,
+      downtime: 0,
+      changeovers: 0,
+      cost: 0,
+    };
+  }
+  const expected = config.products.reduce((total, product) => total + product.quantity, 0);
+  const sized = buildPlanSchedule({
+    ...config,
+    countInstantChangeovers: setupRate > 0,
+  });
+  let release = 0;
+  const fifoCampaign = sized.products.map((product, index) => {
+    const firstArrival = Math.max(release, config.products[index].firstArrival ?? 0);
+    const arrivalInterval = Math.max(config.transportTime, config.products[index].arrivalInterval);
+    release = firstArrival + Math.ceil(product.quantity / product.batchSize) * arrivalInterval;
+    return { ...product, firstArrival, arrivalInterval };
+  });
+  const candidate: SimulationConfig = { ...sized, products: fifoCampaign };
+  if (validateSimulation(candidate)) return null;
+
+  const simulation = new FactorySimulation(candidate);
+  const atHorizon = simulation.advance(horizon);
+  const completedWithinHorizon = atHorizon.complete && Math.abs(atHorizon.finishedQuantity - expected) <= 1e-6;
+  const finishedWithinHorizon = atHorizon.finishedQuantity;
+  const finalState = atHorizon.complete ? atHorizon : simulation.advance(Math.max(horizon * 12, 3600 * 2400));
+
+  const busy = new Map<string, number>();
+  const changes = new Map<string, number>();
+  for (const interval of simulation.getTimeline()) {
+    if (interval.kind === "breakdown") continue;
+    const duration = interval.end - interval.start;
+    busy.set(interval.machine, (busy.get(interval.machine) ?? 0) + duration);
+    if (interval.kind === "changeover") changes.set(interval.machine, (changes.get(interval.machine) ?? 0) + duration);
+  }
+
+  const usage: Record<string, { regular: number; overtime: number; changeover: number }> = Object.create(null);
+  let usageCost = 0;
+  for (const machine of machines) {
+    const time = busy.get(machine.code) ?? 0;
+    const regular = Math.min(time, machine.regularCapacity);
+    const overtime = Math.max(0, time - regular);
+    usage[machine.code] = { regular, overtime, changeover: changes.get(machine.code) ?? 0 };
+    usageCost += regular * machine.regularRate + overtime * machine.overtimeRate;
+  }
+  const setupCost = finalState.totalChangeovers * setupRate;
+  const repairCost = finalState.maintenanceCost;
+  return {
+    config: candidate,
+    completion: finalState.time,
+    completedWithinHorizon,
+    finishedWithinHorizon,
+    expectedQuantity: expected,
+    overrunSeconds: Math.max(0, finalState.time - horizon),
+    usage,
+    setupCost,
+    repairCost,
+    breakdowns: finalState.totalBreakdowns,
+    downtime: finalState.totalDowntime,
+    changeovers: finalState.totalChangeovers,
+    cost: usageCost + setupCost + repairCost,
+  };
+}
+

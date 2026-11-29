@@ -464,3 +464,328 @@ def simulate_reactive_policy(
         "gap_note": None,
         **kpis,
     }
+
+
+def build_independent_reference_plan(
+    data: dict[str, Any],
+    *,
+    enforce_min_lot: bool = True,
+    min_lot_multiplier: float = 1.0,
+    maintenance_mode: str = "none",
+    downtime_pct: float = 0.0,
+    changeover_time: float = 0.0,
+    setup_cost: float = 0.0,
+    fixed_maintenance_cost: float = 0.0,
+    stockout_penalty: float = 0.0,
+    validate_schedule: bool = False,
+    scheduling_inputs: dict[str, Any] | None = None,
+    programming_window_seconds: float | None = None,
+) -> dict[str, Any]:
+    """Build an independent academic conventional Lot-for-Lot (L4L) / FIFO month-by-month reference plan.
+
+    Rules:
+    - Never copies optimal quantities from the MILP run.
+    - Uses identical dataset, scenario, initial stock, routes, capacities, costs, min-lot rule, and optional penalty.
+    - Pass 1 (contract priority, catalog FIFO order): covers net contractual need of month t without multi-period pre-building.
+    - Pass 2 (conventional optional fill, catalog FIFO order): uses remaining month-t capacity for month-t optional demand.
+    - No external emergency purchases and no revenue on undelivered contracts; shortages are explicitly flagged.
+    - When validate_schedule=True and scheduling_inputs are available, evaluates the resulting monthly quantities on the
+      same DES engine in conventional FIFO order (no permutation search) for full parity with Module 09 3D.
+    """
+    from app.services.production_scheduling import MONTH_WINDOW, ProductionSchedulingError, evaluate_schedules, scheduling_window
+
+    products: list[str] = data["products"]
+    machines: list[str] = data["machines"]
+    periods: list[int] = data["periods"]
+    non_contract: dict[tuple[str, str, int], dict[str, Decimal]] = data["non_contract"]
+    operation_times: dict[tuple[str, str], Decimal] = data["operation_times"]
+    capacities: dict[tuple[str, int], tuple[Decimal, Decimal]] = data["capacities"]
+    product_data: dict[str, dict[str, Decimal]] = data["product_data"]
+    machine_costs: dict[str, tuple[Decimal, Decimal]] = data["machine_costs"]
+    contract_demand: dict[tuple[str, int], Decimal] = data["contract_demand"]
+    contract_revenue: dict[tuple[str, int], Decimal] = data["contract_revenue"]
+    holding_cost: Decimal = data["holding_cost"]
+
+    cap_factor = max(0.05, 1.0 - float(downtime_pct) / 100.0) if (downtime_pct > 0 and not validate_schedule) else 1.0
+    window = (
+        float(programming_window_seconds)
+        if programming_window_seconds is not None
+        else (scheduling_window(maintenance_mode, float(downtime_pct)) if validate_schedule else float(MONTH_WINDOW))
+    )
+    co_f = float(changeover_time)
+    setup_f = float(setup_cost)
+    fixed_maint_f = float(fixed_maintenance_cost)
+    penalty_f = float(stockout_penalty)
+
+    inv = {p: _f(product_data[p]["initial_stock"]) for p in products}
+    production: dict[tuple[str, int], float] = {(p, t): 0.0 for p in products for t in periods}
+    inventory: dict[tuple[str, int], float] = {}
+    sales: dict[tuple[str, str, int], float] = {}
+    shortage_units: dict[tuple[str, int], float] = {}
+    delivered_contract: dict[tuple[str, int], float] = {}
+    regular_used: dict[tuple[str, int], float] = {(m, t): 0.0 for m in machines for t in periods}
+    overtime_used: dict[tuple[str, int], float] = {(m, t): 0.0 for m in machines for t in periods}
+    active_by_pt: dict[tuple[str, int], int] = {(p, t): 0 for p in products for t in periods}
+    contract_rev_by_pt: dict[tuple[str, int], float] = {}
+
+    for t in periods:
+        rem_total: dict[str, float] = {}
+        for m in machines:
+            reg_c = _f(capacities[(m, t)][0]) * cap_factor
+            ovt_c = _f(capacities[(m, t)][1]) * cap_factor
+            cap_m = reg_c + ovt_c
+            if validate_schedule:
+                cap_m = min(cap_m, window)
+            rem_total[m] = cap_m
+
+        active_machines_count: dict[str, int] = {m: 0 for m in machines}
+        q_t: dict[str, float] = {p: 0.0 for p in products}
+
+        def _try_add(p: str, extra_need: float) -> float:
+            if extra_need <= 1e-6:
+                return 0.0
+            req_m = [m for m in machines if (p, m) in operation_times]
+            if not req_m:
+                return 0.0
+            already_active = q_t[p] > 1e-6
+            # Approximate changeover reserve for additional distinct product on a machine
+            max_add = float("inf")
+            for m in req_m:
+                co_add = (co_f if (not already_active and active_machines_count[m] >= 1) else 0.0) if validate_schedule else (co_f if not already_active else 0.0)
+                avail_m = max(0.0, rem_total[m] - co_add)
+                max_add = min(max_add, avail_m / _f(operation_times[(p, m)]))
+            min_lot = (_f(product_data[p]["minimum_lot"]) * float(min_lot_multiplier)) if (enforce_min_lot and not already_active) else 0.0
+            if max_add + 1e-6 < min_lot:
+                return 0.0
+            added = min(max(extra_need, min_lot), max_add)
+            if added <= 1e-6:
+                return 0.0
+            for m in req_m:
+                co_add = (co_f if (not already_active and active_machines_count[m] >= 1) else 0.0) if validate_schedule else (co_f if not already_active else 0.0)
+                rem_total[m] = max(0.0, rem_total[m] - (added * _f(operation_times[(p, m)]) + co_add))
+                if not already_active:
+                    active_machines_count[m] += 1
+            q_t[p] += added
+            return added
+
+        # Pass 1: contractual requirements in catalog order
+        for p in products:
+            c_dem = _f(contract_demand.get((p, t), ZERO))
+            c_need = max(0.0, c_dem - inv[p])
+            _try_add(p, c_need)
+
+        # Pass 2: conventional optional demand fill in catalog order (no margin sorting, no lookahead)
+        for p in products:
+            c_dem = _f(contract_demand.get((p, t), ZERO))
+            nc_keys = sorted([k for k in non_contract if k[0] == p and k[2] == t], key=lambda k: k[1])
+            opt_dem = sum(_f(non_contract[k]["demand"]) for k in nc_keys)
+            avail_after_contract = max(0.0, inv[p] + q_t[p] - c_dem)
+            opt_need = max(0.0, opt_dem - avail_after_contract)
+            _try_add(p, opt_need)
+
+        # Allocate stock to contracts first (revenue only on delivered meters), then optional offers in catalog order
+        for p in products:
+            q = q_t[p]
+            production[(p, t)] = q
+            active_by_pt[(p, t)] = 1 if q > 1e-6 else 0
+            c_dem = _f(contract_demand.get((p, t), ZERO))
+            c_rev = _f(contract_revenue.get((p, t), ZERO))
+            avail = inv[p] + q
+            delivered = min(avail, c_dem)
+            delivered_contract[(p, t)] = delivered
+            short = max(0.0, c_dem - delivered)
+            shortage_units[(p, t)] = short
+            contract_rev_by_pt[(p, t)] = (c_rev * (delivered / c_dem)) if c_dem > 1e-9 else c_rev
+            avail = max(0.0, avail - delivered)
+
+            nc_keys = sorted([k for k in non_contract if k[0] == p and k[2] == t], key=lambda k: k[1])
+            for k in nc_keys:
+                sold = min(avail, _f(non_contract[k]["demand"]))
+                sales[k] = sold
+                avail = max(0.0, avail - sold)
+
+            inv[p] = avail
+            inventory[(p, t)] = avail
+
+        # Aggregate machine regular/overtime split (overridden below by DES when validate_schedule=True)
+        for m in machines:
+            req_p = [p for p in products if (p, m) in operation_times and production[(p, t)] > 1e-6]
+            proc_time = sum(production[(p, t)] * _f(operation_times[(p, m)]) for p in req_p)
+            co_time = (max(0, len(req_p) - 1) * co_f) if validate_schedule else (len(req_p) * co_f)
+            total_m = proc_time + co_time
+            reg_cap = _f(capacities[(m, t)][0]) * cap_factor
+            use_reg = min(reg_cap, total_m)
+            use_ovt = max(0.0, total_m - use_reg)
+            regular_used[(m, t)] = use_reg
+            overtime_used[(m, t)] = use_ovt
+
+    # If integrated mode with scheduling inputs, evaluate the exact same DES engine in conventional FIFO order
+    des_schedules: list[dict[str, Any]] = []
+    des_evaluated = False
+    repair_cost_total = 0.0
+    setup_cost_by_period: dict[int, float] = {t: sum(active_by_pt[(p, t)] for p in products) * setup_f for t in periods}
+    repair_cost_by_period: dict[int, float] = {t: 0.0 for t in periods}
+    if validate_schedule and scheduling_inputs is not None:
+        try:
+            des_schedules = evaluate_schedules(
+                scheduling_inputs,
+                {t: {p: production[(p, t)] for p in products} for t in periods},
+                capacities,
+                machine_costs,
+                changeover=co_f,
+                setup_cost=setup_f,
+                maintenance_mode=maintenance_mode,
+                downtime_pct=float(downtime_pct),
+                mode="conventional",
+            )
+            des_evaluated = True
+            for month in des_schedules:
+                t = int(month["period"])
+                usage = month.get("usage") or {}
+                for m in machines:
+                    u_m = usage.get(m, {})
+                    regular_used[(m, t)] = float(u_m.get("regular", 0.0))
+                    overtime_used[(m, t)] = float(u_m.get("overtime", 0.0))
+                setup_cost_by_period[t] = float(month.get("setupCost", 0.0))
+                repair_cost_by_period[t] = float(month.get("repairCost", 0.0))
+                repair_cost_total += repair_cost_by_period[t]
+        except ProductionSchedulingError:
+            des_schedules = []
+            des_evaluated = False
+
+    # Common economic evaluation
+    total_contract_rev = sum(contract_rev_by_pt.values())
+    total_opt_rev = sum(sales[k] * _f(non_contract[k]["price"]) for k in non_contract)
+    total_rev = total_contract_rev + total_opt_rev
+    p_cost_total = sum(production[(p, t)] * _f(product_data[p]["cost"]) for p in products for t in periods)
+    r_cost_total = sum(regular_used[(m, t)] * _f(machine_costs[m][0]) for m in machines for t in periods)
+    o_cost_total = sum(overtime_used[(m, t)] * _f(machine_costs[m][0] * (Decimal("1") + machine_costs[m][1])) for m in machines for t in periods)
+    h_cost_total = sum(inventory[(p, t)] * _f(holding_cost) for p in products for t in periods)
+    s_cost_total = sum(setup_cost_by_period.values())
+    maint_total = fixed_maint_f + repair_cost_total
+    total_cost = p_cost_total + r_cost_total + o_cost_total + h_cost_total + s_cost_total + maint_total
+    modeled_margin = total_rev - total_cost
+    optional_penalty_pn = sum(
+        max(0.0, _f(non_contract[k]["demand"]) - sales.get(k, 0.0)) * penalty_f
+        for k in non_contract
+    ) if penalty_f > 0 else 0.0
+    effective_objective_zef = modeled_margin - optional_penalty_pn
+
+    fixed_per_period = fixed_maint_f / max(1, len(periods))
+    margin_by_period: dict[int, float] = {}
+    cost_by_period: dict[int, float] = {}
+    des_by_period = {int(m["period"]): m for m in des_schedules}
+    monthly_plans: list[dict[str, Any]] = []
+    for t in periods:
+        rev_c_t = sum(contract_rev_by_pt[(p, t)] for p in products)
+        rev_o_t = sum(sales[k] * _f(non_contract[k]["price"]) for k in non_contract if k[2] == t)
+        rev_t = rev_c_t + rev_o_t
+        cost_t = (
+            sum(production[(p, t)] * _f(product_data[p]["cost"]) + inventory[(p, t)] * _f(holding_cost) for p in products)
+            + sum(
+                regular_used[(m, t)] * _f(machine_costs[m][0])
+                + overtime_used[(m, t)] * _f(machine_costs[m][0] * (Decimal("1") + machine_costs[m][1]))
+                for m in machines
+            )
+            + setup_cost_by_period[t]
+            + repair_cost_by_period[t]
+            + fixed_per_period
+        )
+        cost_by_period[t] = _r(cost_t)
+        margin_by_period[t] = _r(rev_t - cost_t)
+        des_m = des_by_period.get(t)
+        monthly_plans.append({
+            "period": t,
+            "production": {p: _r(production[(p, t)], 4) for p in products},
+            "total_production": _r(sum(production[(p, t)] for p in products)),
+            "contract_demand": _r(sum(_f(contract_demand.get((p, t), ZERO)) for p in products)),
+            "contract_delivered": _r(sum(delivered_contract[(p, t)] for p in products)),
+            "contract_shortage": _r(sum(shortage_units[(p, t)] for p in products)),
+            "optional_sales": _r(sum(sales[k] for k in non_contract if k[2] == t)),
+            "ending_inventory": _r(sum(inventory[(p, t)] for p in products)),
+            "period_revenue": _r(rev_t),
+            "period_cost": _r(cost_t),
+            "period_margin": _r(rev_t - cost_t),
+            "schedule": {
+                "horizon": des_m["horizon"],
+                "completion": des_m.get("completion", 0),
+                "completed_within_horizon": des_m.get("completedWithinHorizon", True),
+                "finished_within_horizon": des_m.get("finishedWithinHorizon", 0),
+                "overrun_seconds": des_m.get("overrunSeconds", 0),
+                "config": des_m.get("config"),
+                "setup_cost": des_m.get("setupCost", 0),
+                "repair_cost": des_m.get("repairCost", 0),
+                "breakdowns": des_m.get("breakdowns", 0),
+                "changeovers": des_m.get("changeovers", 0),
+            } if des_m else None,
+        })
+
+    total_contract_dem = sum(_f(contract_demand.get((p, t), ZERO)) for p in products for t in periods)
+    total_contract_short = sum(shortage_units.values())
+    contract_fulfillment_pct = _r(
+        max(0.0, total_contract_dem - total_contract_short) / total_contract_dem * 100.0
+        if total_contract_dem > 1e-9 else 100.0
+    )
+    contracts_fulfilled = total_contract_short <= 1e-6
+
+    kpis = _compute_common_kpis(
+        products=products,
+        machines=machines,
+        periods=periods,
+        non_contract=non_contract,
+        contract_demand=contract_demand,
+        product_data=product_data,
+        capacities=capacities,
+        capacity_factor=cap_factor,
+        inventory=inventory,
+        sales=sales,
+        shortage_units=shortage_units,
+        regular_used=regular_used,
+        overtime_used=overtime_used,
+    )
+
+    return {
+        "policy_name": "Referencia académica convencional (L4L mes a mes + despacho FIFO, sin MILP)",
+        "des_evaluated": des_evaluated,
+        "margin": _r(modeled_margin),
+        "effective_objective_zef": _r(effective_objective_zef),
+        "optional_penalty_pn": _r(optional_penalty_pn),
+        "total_revenue": _r(total_rev),
+        "contract_revenue": _r(total_contract_rev),
+        "non_contract_revenue": _r(total_opt_rev),
+        "total_cost": _r(total_cost),
+        "breakdown": {
+            "product": _r(p_cost_total),
+            "regular": _r(r_cost_total),
+            "overtime": _r(o_cost_total),
+            "holding": _r(h_cost_total),
+            "setup": _r(s_cost_total),
+            "maintenance": _r(maint_total),
+            "maintenance_fixed": _r(fixed_maint_f),
+            "maintenance_repair": _r(repair_cost_total),
+            "emergency": 0.0,
+        },
+        "contracts_fulfilled": contracts_fulfilled,
+        "contract_shortage_units": _r(total_contract_short),
+        "contract_fulfillment_pct": contract_fulfillment_pct,
+        "comparable_at_full_contract_service": contracts_fulfilled,
+        "comparability_note": (
+            "Ambos planes cumplen el 100 % de los pedidos contractuales sobre el mismo dataset, escenario, costos y evaluador."
+            if contracts_fulfilled
+            else (
+                f"La política convencional miope (sin anticipación multiperíodo) presentó un faltante contractual de "
+                f"{_r(total_contract_short):,.2f} m ({contract_fulfillment_pct:.2f}% de cumplimiento) en picos de demanda; "
+                f"no se inventaron compras externas ni ingresos por metros no entregados. Comparación económica condicionada a distinto nivel de servicio contractual."
+            )
+        ),
+        "production": production,
+        "inventory": inventory,
+        "sales": sales,
+        "total_production": _r(sum(production.values())),
+        "active_lots": sum(active_by_pt.values()),
+        "margin_by_period": margin_by_period,
+        "cost_by_period": cost_by_period,
+        "monthly_plans": monthly_plans,
+        **kpis,
+    }
+

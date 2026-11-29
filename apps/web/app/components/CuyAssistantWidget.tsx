@@ -66,12 +66,10 @@ export function CuyAssistantWidget({ activeModule }: { activeModule: string }) {
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => {
           if (!data) return;
-          if (data.active_engine === "gemini-rag") {
-            setEngineBadge(`Gemini (${data.gemini_model ?? "2.5-flash"}) + RAG`);
-          } else if (data.active_engine === "openrouter-rag") {
-            setEngineBadge("OpenRouter + RAG");
+          if (data.active_engine === "openrouter-rag") {
+            setEngineBadge(`OpenRouter (${data.openrouter_model ?? "LLM"}) + RAG`);
           } else {
-            setEngineBadge("RAG Local (sin clave Gemini)");
+            setEngineBadge("RAG Local determinista (sin proveedor LLM activo)");
           }
         })
         .catch(() => {});

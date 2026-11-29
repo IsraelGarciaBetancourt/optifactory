@@ -250,6 +250,21 @@ function CostParametersView({ data }: { data: EconomicAnalysisOverview }) {
       <div className="resource-table machine-cost-table"><table><thead><tr><th scope="col">Máquina</th><th scope="col">Tarifa regular (USD/s)</th><th scope="col">Recargo extraordinario</th><th scope="col">Tarifa extraordinaria (USD/s)</th></tr></thead><tbody>{data.machine_costs.map((item) => <tr key={item.machine_code}><td><span className="table-code">{item.machine_code}</span></td><td>{usd(item.cost, 4)}</td><td>{percent(item.incremental_cost)}</td><td>{usd(numeric(item.cost) * (1 + numeric(item.incremental_cost)), 4)}</td></tr>)}</tbody></table></div>
     </section>
     <section className="cost-explainer-section"><h3>Costo de almacenamiento</h3><p><b>{usd(data.summary.holding_cost, 6)}</b> USD/m en inventario al cierre del periodo.</p></section>
+    <details className="cost-explainer-section" style={{ marginTop: 14 }}>
+      <summary style={{ cursor: "pointer", fontWeight: 700 }}>Diccionario de costos, procedencia y regla anti-doble conteo</summary>
+      <div className="resource-table machine-cost-table" style={{ marginTop: 10 }}>
+        <table>
+          <thead><tr><th scope="col">Rubro</th><th scope="col">Unidad</th><th scope="col">Procedencia</th><th scope="col">Alcance en el modelo</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Costo unitario de producción (c_p)</strong></td><td>USD/m</td><td>Excel (hoja <code>Operations</code>)</td><td>Costo agregado por metro fabricado; no está desagregado en materia prima vs. mano de obra, por lo que no se suman rubros separados.</td></tr>
+            <tr><td><strong>Uso regular y extra de máquina (g_m, δ_m)</strong></td><td>USD/s</td><td>Excel (hoja <code>Operations</code>)</td><td>Tarifa regular y recargo extraordinario aplicados sobre segundos de proceso + preparación.</td></tr>
+            <tr><td><strong>Almacenamiento (h)</strong></td><td>USD/m·mes</td><td>Excel (parámetro global)</td><td>Aplicado sobre inventario final <code>I_pt</code> al cierre de cada periodo.</td></tr>
+            <tr><td><strong>Setup / cambio de formato (F)</strong></td><td>USD/cambio</td><td>Supuesto académico configurable</td><td>Acotado por <code>k_mt</code> en MILP y medido por cambios reales en el simulador DES.</td></tr>
+            <tr><td><strong>Mantenimiento (programa vs. reparaciones)</strong></td><td>USD</td><td>Supuesto académico configurable</td><td>En modo integrado correctivo, el programa fijo es 0 USD/máquina (solo se cobran reparaciones simuladas), evitando doble cobro.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </details>
   </section>;
 }
 

@@ -267,3 +267,39 @@ test("timeline sin solapamientos por máquina, suma exacta y KPIs en [0, 1]", as
   assert.ok(kpis.perMachine[0].utilization >= 0 && kpis.perMachine[0].utilization <= 1);
   assert.ok(kpis.perMachine[0].availability >= 0 && kpis.perMachine[0].availability <= 1);
 });
+
+test("comparación integral 3D separa planes distintos, horizonte vs. makespan y deltas con signo", async () => {
+  const { compareIntegralPlansSimulation, compareIsolatedPolicySimulation } = await import("../app/lib/factory-simulation.ts");
+  const beforeConfig = {
+    transportTime: 1,
+    changeoverTime: 4,
+    products: [
+      { code: "A", quantity: 10, batchSize: 5, arrivalInterval: 1, operations: [{ stage: 1, machine: "M1", timePerUnit: 2 }] },
+      { code: "B", quantity: 10, batchSize: 5, arrivalInterval: 1, operations: [{ stage: 1, machine: "M1", timePerUnit: 2 }] },
+    ],
+  };
+  const afterConfig = {
+    transportTime: 1,
+    changeoverTime: 4,
+    products: [
+      { code: "A", quantity: 15, batchSize: 5, arrivalInterval: 1, operations: [{ stage: 1, machine: "M1", timePerUnit: 2 }] },
+      { code: "B", quantity: 12, batchSize: 6, arrivalInterval: 1, operations: [{ stage: 1, machine: "M1", timePerUnit: 2 }] },
+    ],
+  };
+  const integral = compareIntegralPlansSimulation(beforeConfig, afterConfig, 56, { setupRate: 120 });
+  assert.equal(integral.samePlan, false);
+  assert.equal(integral.before.completedWithinHorizon, true);
+  assert.equal(integral.after.completedWithinHorizon, false);
+  assert.ok(integral.after.overrunSeconds > 0);
+  assert.ok(integral.delta.makespan > 0);
+
+  const isolated = compareIsolatedPolicySimulation(
+    afterConfig,
+    100,
+    { label: "Correctivo + 4s", maintenanceMode: "corrective", changeoverTime: 4 },
+    { label: "Predictivo + 2s", maintenanceMode: "predictive", changeoverTime: 2 },
+    120,
+  );
+  assert.deepEqual(isolated.baseline.config.products, isolated.alternative.config.products);
+  assert.ok(isolated.alternative.metrics.makespan <= isolated.baseline.metrics.makespan);
+});

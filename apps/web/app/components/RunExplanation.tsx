@@ -63,18 +63,55 @@ export function RunExplanation({ run }: { run: OptimizationRunDetail }) {
       <p>Regular {fmt(n(machineRow.regular_used))} / {fmt(n(machineRow.regular_capacity))} s · Extra {fmt(n(machineRow.overtime_used))} / {fmt(n(machineRow.overtime_capacity))} s · Holgura total {fmt(n(machineRow.regular_capacity) + n(machineRow.overtime_capacity) - used)} s.</p>
       {rates && <p>Costo de máquina = {fmt(n(machineRow.regular_used))} × {fmt(n(rates[0]))} + {fmt(n(machineRow.overtime_used))} × {fmt(n(rates[0]))} × (1 + {fmt(n(rates[1]))}) = {fmt(n(machineRow.machine_cost))} USD.</p>}</>}
     <p>Residuo máximo de restricciones y dominios calculado antes de guardar: {fmt(n(run.result_summary.max_constraint_violation as number | string))}; tolerancia {fmt(n(run.result_summary.validation_tolerance as number | string))}.</p>
-    <details><summary>Sensibilidad de la relajación lineal (LP)</summary>
-      <p>El LP permite activaciones fraccionarias y conserva los coeficientes del modelo mensual. Sus precios sombra mantienen fijas las demás restricciones. Para cambiar la capacidad del plan con lotes, usa la reoptimización de escenarios.</p>
-      {lp?.solver ? <><p>Cota de la relajación mensual · USD {fmt(lp.solver.objective)}</p>
-        <div className="resource-table" role="region" aria-label="Precios sombra de capacidad" tabIndex={0}><table><caption>Máquina {chosenMachine} · Mes {chosenPeriod}</caption>
-          <thead><tr><th scope="col">Límite</th><th scope="col">Holgura (s)</th><th scope="col">Precio sombra (USD/s)</th></tr></thead>
-          <tbody>{duals.map(row => <tr key={row.capacity_type}><th scope="row">{row.capacity_type}</th><td>{fmt(row.slack_seconds)}</td><td>{row.shadow_price_usd_per_second == null ? "Sin dual" : fmt(row.shadow_price_usd_per_second)}</td></tr>)}</tbody>
-        </table></div>
-        <div className="resource-table" role="region" aria-label="Costos reducidos" tabIndex={0}><table><caption>Cable {chosenProduct} · Mes {chosenPeriod}</caption>
-          <thead><tr><th scope="col">Variable</th><th scope="col">Costo reducido (USD/m)</th></tr></thead>
-          <tbody>{reducedCosts.map(row => <tr key={row.market_code ?? "production"}><th scope="row">{row.market_code == null ? "Producción" : `Venta en ${row.market_code}`}</th><td>{row.reduced_cost_usd_per_meter == null ? "No disponible" : fmt(row.reduced_cost_usd_per_meter)}</td></tr>)}</tbody>
-        </table></div>
-      </> : <p>{lp?.error ?? "La corrida seleccionada no guardó un análisis LP. Ejecuta una corrida nueva para consultarlo."}</p>}
+    {run.result_summary.aggregate_objective_za != null && (
+      <details open>
+        <summary>Puente económico (Z_A → Z_ef), trazabilidad y certificado de secuencia</summary>
+        <p>
+          <strong>Modo:</strong> {String(run.result_summary.optimization_mode ?? "legacy")} ·{" "}
+          <strong>Estado:</strong> <code>{run.solver_status ?? "—"}</code>
+          {run.result_summary.engine_fingerprint && <> · <strong>Huella motor:</strong> <code>{String(run.result_summary.engine_fingerprint).slice(0, 20)}…</code></>}
+        </p>
+        <div className="resource-table optimization-table">
+          <table>
+            <thead><tr><th scope="col">Magnitud económica</th><th scope="col">Valor (USD)</th><th scope="col">Significado</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">M_A (Margen agregado MILP)</th><td>{fmt(n(run.result_summary.aggregate_margin_ma as number))}</td><td>Ingresos menos costos del MILP agregado con cota k_mt.</td></tr>
+              <tr><th scope="row">Z_A (Objetivo agregado MILP)</th><td>{fmt(n(run.result_summary.aggregate_objective_za as number))}</td><td>M_A − P_N (penalización opcional {fmt(n(run.result_summary.optional_penalty_pn as number))}).</td></tr>
+              <tr><th scope="row">M_seq (Margen efectivo validado)</th><td>{fmt(n(run.result_summary.effective_margin_mseq as number))}</td><td>Incorpora uso, cambios y reparaciones efectivas de la secuencia.</td></tr>
+              <tr><th scope="row">Z_ef (Resultado efectivo penalizado)</th><td><strong>{fmt(n(run.result_summary.effective_objective_zef as number))}</strong></td><td>M_seq − P_N · valor objetivo oficial persistido de la corrida.</td></tr>
+              <tr><th scope="row">Mantenimiento fijo / reparaciones</th><td>{fmt(n(run.result_summary.maintenance_fixed_cost as number))} / {fmt(n(run.result_summary.maintenance_repair_cost as number))}</td><td>{Number(run.result_summary.maintenance_events_count ?? 0)} eventos de falla simulados.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </details>
+    )}
+    <details><summary>Sensibilidad de la relajación lineal (LP) e interpretación concreta</summary>
+      <p>La relajación LP permite activaciones fraccionarias (0 ≤ y_pt ≤ 1) y conserva los coeficientes del modelo mensual agregado. Sus precios sombra miden el cambio marginal en el objetivo LP por cada segundo adicional de capacidad manteniendo fija la base; no equivalen a una reoptimización discreta MILP con lotes mínimos ni a la capa de secuenciación DES.</p>
+      {lp?.solver ? (() => {
+        const topBinding = [...(lp.capacities ?? [])]
+          .filter((c) => c.shadow_price_usd_per_second != null && Math.abs(c.shadow_price_usd_per_second) > 1e-6)
+          .sort((a, b) => Math.abs(b.shadow_price_usd_per_second ?? 0) - Math.abs(a.shadow_price_usd_per_second ?? 0))[0];
+        return <>
+          <p>Cota superior de la relajación LP · USD {fmt(lp.solver.objective)}</p>
+          {topBinding && (
+            <p role="note">
+              <strong>Ejemplo concreto en esta corrida:</strong> el límite <code>{topBinding.capacity_type}</code> de la máquina{" "}
+              <strong>{topBinding.machine_code}</strong> en el mes <strong>{topBinding.period}</strong> está saturado (holgura{" "}
+              {fmt(topBinding.slack_seconds)} s) con precio sombra de{" "}
+              <strong>{fmt(topBinding.shadow_price_usd_per_second ?? 0)} USD/s</strong>{" "}
+              ({fmt((topBinding.shadow_price_usd_per_second ?? 0) * 3600)} USD/hora) en la relajación LP.
+            </p>
+          )}
+          <div className="resource-table" role="region" aria-label="Precios sombra de capacidad" tabIndex={0}><table><caption>Máquina {chosenMachine} · Mes {chosenPeriod}</caption>
+            <thead><tr><th scope="col">Límite</th><th scope="col">Holgura (s)</th><th scope="col">Precio sombra (USD/s)</th></tr></thead>
+            <tbody>{duals.map(row => <tr key={row.capacity_type}><th scope="row">{row.capacity_type}</th><td>{fmt(row.slack_seconds)}</td><td>{row.shadow_price_usd_per_second == null ? "Sin dual" : fmt(row.shadow_price_usd_per_second)}</td></tr>)}</tbody>
+          </table></div>
+          <div className="resource-table" role="region" aria-label="Costos reducidos" tabIndex={0}><table><caption>Cable {chosenProduct} · Mes {chosenPeriod}</caption>
+            <thead><tr><th scope="col">Variable</th><th scope="col">Costo reducido (USD/m)</th></tr></thead>
+            <tbody>{reducedCosts.map(row => <tr key={row.market_code ?? "production"}><th scope="row">{row.market_code == null ? "Producción" : `Venta en ${row.market_code}`}</th><td>{row.reduced_cost_usd_per_meter == null ? "No disponible" : fmt(row.reduced_cost_usd_per_meter)}</td></tr>)}</tbody>
+          </table></div>
+        </>;
+      })() : <p>{lp?.error ?? "La corrida seleccionada no guardó un análisis LP. Ejecuta una corrida nueva para consultarlo."}</p>}
     </details>
   </section>;
 }

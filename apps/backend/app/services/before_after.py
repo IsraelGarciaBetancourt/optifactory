@@ -22,11 +22,142 @@ from app.services.production_optimization import (
     _load_model_data,
     get_optimization_run,
 )
-from app.services.scenario_solver import simulate_reactive_policy, solve_margin_plan
+from app.services.production_scheduling import ProductionSchedulingError, load_scheduling_inputs
+from app.services.scenario_solver import (
+    build_independent_reference_plan,
+    simulate_reactive_policy,
+    solve_margin_plan,
+)
 
 
 def _r(val: float | Decimal, digits: int = 2) -> float:
     return round(float(val), digits)
+
+
+def _extract_principal_run_evaluation(
+    run: Any,
+    data: dict[str, Any],
+) -> dict[str, Any]:
+    """Extract 'Después (Corrida principal)' strictly from the persisted OptimizationRun without re-solving."""
+    summary = dict(run.result_summary or {})
+    snapshot = dict(run.input_snapshot or {})
+    periods: list[int] = data["periods"]
+    model_options = dict(snapshot.get("model_options") or {})
+    validate_schedule = bool(model_options.get("validate_schedule", False) or snapshot.get("production_schedule"))
+    optimization_mode = str(summary.get("optimization_mode") or ("integrated" if validate_schedule else "legacy"))
+
+    total_revenue = _r(float(summary.get("total_revenue", 0.0)))
+    total_cost = _r(float(summary.get("total_cost", 0.0)))
+    modeled_margin = _r(float(summary.get("effective_margin_mseq", summary.get("modeled_margin", 0.0))))
+    effective_zef = _r(float(summary.get("effective_objective_zef", run.objective_value or modeled_margin)))
+    aggregate_ma = _r(float(summary.get("aggregate_margin_ma", modeled_margin)))
+    aggregate_za = _r(float(summary.get("aggregate_objective_za", effective_zef)))
+    optional_pn = _r(float(summary.get("optional_penalty_pn", summary.get("stockout_penalty_cost", 0.0))))
+    maint_fixed = _r(float(summary.get("maintenance_fixed_cost", summary.get("maintenance_cost", 0.0))))
+    maint_repair = _r(float(summary.get("maintenance_repair_cost", 0.0)))
+    maint_total = _r(float(summary.get("maintenance_cost", maint_fixed + maint_repair)))
+    setup_cost_val = _r(float(summary.get("setup_cost", 0.0)))
+    fixed_per_period = maint_fixed / max(1, len(periods))
+
+    sched_by_period = {int(item["period"]): item for item in (snapshot.get("production_schedule") or [])}
+    prod_rows_by_t: dict[int, list[Any]] = {t: [] for t in periods}
+    for row in getattr(run, "product_plans", []) or []:
+        if int(row.period) in prod_rows_by_t:
+            prod_rows_by_t[int(row.period)].append(row)
+    mach_rows_by_t: dict[int, list[Any]] = {t: [] for t in periods}
+    for row in getattr(run, "machine_plans", []) or []:
+        if int(row.period) in mach_rows_by_t:
+            mach_rows_by_t[int(row.period)].append(row)
+    sales_rows_by_t: dict[int, list[Any]] = {t: [] for t in periods}
+    for row in getattr(run, "market_sales", []) or []:
+        if int(row.period) in sales_rows_by_t:
+            sales_rows_by_t[int(row.period)].append(row)
+
+    setup_per_lot = float(model_options.get("setup_cost_per_lot", 0.0))
+    margin_by_period: dict[int, float] = {}
+    cost_by_period: dict[int, float] = {}
+    unmet_by_period: dict[int, float] = {}
+    inventory_by_period: dict[int, float] = {}
+    monthly_plans: list[dict[str, Any]] = []
+    for t in periods:
+        p_rows = prod_rows_by_t[t]
+        m_rows = mach_rows_by_t[t]
+        s_rows = sales_rows_by_t[t]
+        sched_m = sched_by_period.get(t)
+        rev_t = sum(float(r.contract_revenue) + float(r.non_contract_revenue) for r in p_rows)
+        p_cost_t = sum(float(r.product_cost) + float(r.holding_cost) for r in p_rows)
+        m_cost_t = sum(float(r.machine_cost) for r in m_rows)
+        if sched_m is not None:
+            setup_t = float(sched_m.get("setup_cost", 0.0))
+            repair_t = float(sched_m.get("repair_cost", 0.0))
+        else:
+            active_t = sum(1 for r in p_rows if float(r.production) > 1e-6)
+            setup_t = active_t * setup_per_lot
+            repair_t = 0.0
+        cost_t = p_cost_t + m_cost_t + setup_t + repair_t + fixed_per_period
+        unmet_t = sum(max(0.0, float(r.available_demand) - float(r.accepted_sales)) for r in s_rows)
+        inv_t = sum(float(r.ending_inventory) for r in p_rows)
+        cost_by_period[t] = _r(cost_t)
+        margin_by_period[t] = _r(rev_t - cost_t)
+        unmet_by_period[t] = _r(unmet_t)
+        inventory_by_period[t] = _r(inv_t)
+        monthly_plans.append({
+            "period": t,
+            "production": {str(r.product_code): _r(float(r.production), 4) for r in p_rows},
+            "total_production": _r(sum(float(r.production) for r in p_rows)),
+            "contract_demand": _r(sum(float(r.contract_demand) for r in p_rows)),
+            "contract_delivered": _r(sum(float(r.contract_demand) for r in p_rows)),
+            "contract_shortage": 0.0,
+            "optional_sales": _r(sum(float(r.non_contract_sales) for r in p_rows)),
+            "ending_inventory": _r(inv_t),
+            "period_revenue": _r(rev_t),
+            "period_cost": _r(cost_t),
+            "period_margin": _r(rev_t - cost_t),
+            "schedule": sched_m,
+        })
+
+    return {
+        "run_id": str(run.id),
+        "dataset_id": str(run.dataset_id),
+        "optimization_mode": optimization_mode,
+        "solver_status": run.solver_status,
+        "engine_fingerprint": summary.get("engine_fingerprint") or snapshot.get("engine_fingerprint"),
+        "schedule_certificate": summary.get("schedule_certificate"),
+        "margin": modeled_margin,
+        "effective_objective_zef": effective_zef,
+        "aggregate_margin_ma": aggregate_ma,
+        "aggregate_objective_za": aggregate_za,
+        "optional_penalty_pn": optional_pn,
+        "total_revenue": total_revenue,
+        "contract_revenue": _r(float(summary.get("contract_revenue", 0.0))),
+        "non_contract_revenue": _r(float(summary.get("non_contract_revenue", 0.0))),
+        "total_cost": total_cost,
+        "product_cost": _r(float(summary.get("product_cost", 0.0))),
+        "regular_machine_cost": _r(float(summary.get("regular_machine_cost", 0.0))),
+        "overtime_machine_cost": _r(float(summary.get("overtime_machine_cost", 0.0))),
+        "holding_cost": _r(float(summary.get("holding_cost", 0.0))),
+        "maintenance_breakdown_cost": maint_total,
+        "maintenance_fixed_cost": maint_fixed,
+        "maintenance_repair_cost": maint_repair,
+        "setup_cost": setup_cost_val,
+        "emergency_outsourcing_cost": 0.0,
+        "contracts_fulfilled": True,
+        "contract_shortage_units": 0.0,
+        "contract_fulfillment_pct": 100.0,
+        "stockout_unmet_units": _r(float(summary.get("unmet_optional_demand", 0.0))),
+        "stockout_opportunity_cost": _r(float(summary.get("stockout_opportunity_cost", 0.0))),
+        "overstock_units": _r(float(summary.get("overstock_units", 0.0))),
+        "total_production": _r(float(summary.get("total_production", 0.0))),
+        "non_contract_sales": _r(float(summary.get("non_contract_sales_accepted", 0.0))),
+        "service_rate_pct": _r(float(summary.get("non_contract_service_rate_pct", 0.0))),
+        "max_utilization_pct": _r(float(summary.get("max_machine_utilization_pct", 0.0))),
+        "active_lots": int(summary.get("active_lots_count", 0)),
+        "margin_by_period": margin_by_period,
+        "cost_by_period": cost_by_period,
+        "unmet_by_period": unmet_by_period,
+        "inventory_by_period": inventory_by_period,
+        "monthly_plans": monthly_plans,
+    }
 
 
 def _to_before_after_metrics(res: dict[str, Any]) -> dict[str, Any]:
@@ -203,12 +334,118 @@ def build_before_after_comparison(
     summary = run.result_summary or {}
     base_run_margin = _r(float(summary.get("modeled_margin", 0.0)))
 
+    # --- Comparación Principal (Fuente única de verdad: Corrida principal persistida vs. Referencia académica independiente) ---
+    after_principal = _extract_principal_run_evaluation(run, data)
+    model_options = dict(snapshot.get("model_options") or {})
+    validate_schedule_principal = after_principal["optimization_mode"] == "integrated"
+    scheduling_inputs = snapshot.get("scheduling_inputs")
+    if validate_schedule_principal and scheduling_inputs is None:
+        try:
+            scheduling_inputs = load_scheduling_inputs(db, run.dataset_id, data)
+        except ProductionSchedulingError:
+            scheduling_inputs = None
+
+    before_ref_raw = build_independent_reference_plan(
+        data,
+        enforce_min_lot=bool(model_options.get("enforce_min_lot", True)),
+        min_lot_multiplier=float(model_options.get("min_lot_multiplier", 1.0)),
+        maintenance_mode=str(summary.get("maintenance_mode", model_options.get("maintenance_mode", "none"))),
+        downtime_pct=float(summary.get("downtime_pct_applied", model_options.get("downtime_pct", 0.0))),
+        changeover_time=float(model_options.get("changeover_time_per_lot", 0.0)),
+        setup_cost=float(model_options.get("setup_cost_per_lot", 0.0)),
+        fixed_maintenance_cost=after_principal["maintenance_fixed_cost"],
+        stockout_penalty=float(model_options.get("stockout_penalty", 0.0)),
+        validate_schedule=validate_schedule_principal,
+        scheduling_inputs=scheduling_inputs,
+        programming_window_seconds=snapshot.get("programming_window_seconds"),
+    )
+    before_reference = {
+        **_to_before_after_metrics(before_ref_raw),
+        "policy_name": before_ref_raw["policy_name"],
+        "des_evaluated": before_ref_raw["des_evaluated"],
+        "effective_objective_zef": before_ref_raw["effective_objective_zef"],
+        "optional_penalty_pn": before_ref_raw["optional_penalty_pn"],
+        "contract_revenue": before_ref_raw["contract_revenue"],
+        "non_contract_revenue": before_ref_raw["non_contract_revenue"],
+        "maintenance_fixed_cost": before_ref_raw["breakdown"]["maintenance_fixed"],
+        "maintenance_repair_cost": before_ref_raw["breakdown"]["maintenance_repair"],
+        "contracts_fulfilled": before_ref_raw["contracts_fulfilled"],
+        "contract_shortage_units": before_ref_raw["contract_shortage_units"],
+        "contract_fulfillment_pct": before_ref_raw["contract_fulfillment_pct"],
+        "comparable_at_full_contract_service": before_ref_raw["comparable_at_full_contract_service"],
+        "comparability_note": before_ref_raw["comparability_note"],
+        "monthly_plans": before_ref_raw["monthly_plans"],
+    }
+
+    p_margin_delta = _r(after_principal["margin"] - before_reference["margin"])
+    p_zef_delta = _r(after_principal["effective_objective_zef"] - before_reference["effective_objective_zef"])
+    p_margin_imp_pct = (
+        _r(p_margin_delta / abs(before_reference["margin"]) * 100.0)
+        if abs(before_reference["margin"]) > 1e-6 else None
+    )
+    principal_period_comparison = [
+        {
+            "period": t,
+            "before_margin": before_ref_raw["margin_by_period"][t],
+            "after_margin": after_principal["margin_by_period"][t],
+            "before_cost": before_ref_raw["cost_by_period"][t],
+            "after_cost": after_principal["cost_by_period"][t],
+            "before_unmet_demand": before_ref_raw["unmet_by_period"][t],
+            "after_unmet_demand": after_principal["unmet_by_period"][t],
+            "before_inventory": before_ref_raw["inventory_by_period"][t],
+            "after_inventory": after_principal["inventory_by_period"][t],
+        }
+        for t in periods
+    ]
+    principal_cost_bridge = [
+        {"category": "Producto", "before": before_reference["product_cost"], "after": after_principal["product_cost"], "difference": _r(after_principal["product_cost"] - before_reference["product_cost"])},
+        {"category": "Máquina regular", "before": before_reference["regular_machine_cost"], "after": after_principal["regular_machine_cost"], "difference": _r(after_principal["regular_machine_cost"] - before_reference["regular_machine_cost"])},
+        {"category": "Tiempo extra", "before": before_reference["overtime_machine_cost"], "after": after_principal["overtime_machine_cost"], "difference": _r(after_principal["overtime_machine_cost"] - before_reference["overtime_machine_cost"])},
+        {"category": "Almacenamiento", "before": before_reference["holding_cost"], "after": after_principal["holding_cost"], "difference": _r(after_principal["holding_cost"] - before_reference["holding_cost"])},
+        {"category": "Mantenimiento / Paradas", "before": before_reference["maintenance_breakdown_cost"], "after": after_principal["maintenance_breakdown_cost"], "difference": _r(after_principal["maintenance_breakdown_cost"] - before_reference["maintenance_breakdown_cost"])},
+        {"category": "Setup / Cambios", "before": before_reference["setup_cost"], "after": after_principal["setup_cost"], "difference": _r(after_principal["setup_cost"] - before_reference["setup_cost"])},
+    ]
+
+    principal_comparison = {
+        "source_of_truth": "persisted_principal_run",
+        "before_reference": before_reference,
+        "after_principal": after_principal,
+        "delta": {
+            "margin_delta_usd": p_margin_delta,
+            "effective_objective_delta_usd": p_zef_delta,
+            "margin_improvement_pct": p_margin_imp_pct,
+            "revenue_delta_usd": _r(after_principal["total_revenue"] - before_reference["total_revenue"]),
+            "cost_delta_usd": _r(after_principal["total_cost"] - before_reference["total_cost"]),
+            "optional_opportunity_cost_delta_usd": _r(after_principal["stockout_opportunity_cost"] - before_reference["stockout_opportunity_cost"]),
+            "service_rate_delta_pts": _r(after_principal["service_rate_pct"] - before_reference["service_rate_pct"]),
+            "contract_shortage_delta_units": _r(after_principal["contract_shortage_units"] - before_reference["contract_shortage_units"]),
+            "overstock_delta_units": _r(after_principal["overstock_units"] - before_reference["overstock_units"]),
+        },
+        "period_comparison": principal_period_comparison,
+        "cost_bridge": principal_cost_bridge,
+        "comparability": {
+            "same_dataset": True,
+            "same_scenario": True,
+            "same_operational_assumptions": True,
+            "same_evaluator": True,
+            "before_contracts_fulfilled": before_reference["contracts_fulfilled"],
+            "comparable_at_full_contract_service": before_reference["comparable_at_full_contract_service"],
+            "note": before_reference["comparability_note"],
+        },
+    }
+
     return {
         "run_id": str(run.id),
         "scenario": run.scenario,
         "contract_code": run.contract_code,
         "flexibility": float(run.flexibility),
         "base_run_margin": base_run_margin,
+        "principal_comparison": principal_comparison,
+        "auxiliary_laboratory_note": (
+            "Los bloques A/B/C/D corresponden a un laboratorio auxiliar de políticas operativas con modelos agregados "
+            "separados (A incluye compras externas de emergencia; B, C y D reoptimizan un MILP agregado auxiliar). "
+            "No sustituyen el resultado de la corrida principal persistida del Módulo 05."
+        ),
         "present_assumptions": {
             "present_downtime_pct": float(present_downtime_pct),
             "present_changeover_time": float(present_changeover_time),

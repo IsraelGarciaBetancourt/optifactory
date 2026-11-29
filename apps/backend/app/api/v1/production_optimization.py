@@ -49,6 +49,7 @@ from app.services.production_optimization import (
     get_optimization_run,
     mark_optimization_failed,
 )
+from app.services.production_scheduling import probe_scheduler_runtime
 from app.tasks import run_production_optimization_task
 
 
@@ -57,7 +58,7 @@ router = APIRouter(prefix="/production-optimization", tags=["production optimiza
 
 @router.get("/assumptions")
 def get_operational_assumptions() -> dict:
-    return assumptions_as_dict()
+    return {**assumptions_as_dict(), "runtime": probe_scheduler_runtime()}
 
 
 @router.get("/overview", response_model=OptimizationOverviewResponse)
@@ -227,6 +228,44 @@ def get_stochastic_analysis(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(error)) from error
     except OptimizationSolveError as error:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(error)) from error
+
+
+@router.get("/stochastic-analysis/latest")
+def get_latest_saved_stochastic_analysis(
+    contract_code: str | None = Query(default=None, min_length=1, max_length=64),
+    flexibility: Decimal | None = Query(default=None, ge=0, le=1),
+    db: Session = Depends(get_db),
+) -> dict:
+    from sqlalchemy import select
+    from sqlalchemy.exc import SQLAlchemyError
+
+    try:
+        dataset, _ = get_active_dataset(db)
+    except NoActiveDatasetError as error:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
+    try:
+        rows = list(
+            db.scalars(
+                select(StochasticAnalysisRun)
+                .where(StochasticAnalysisRun.dataset_id == dataset.id)
+                .order_by(StochasticAnalysisRun.created_at.desc())
+                .limit(20)
+            )
+        )
+    except SQLAlchemyError:
+        db.rollback()
+        return {"saved": None, "persistence_available": False}
+    for row in rows:
+        res = row.results or {}
+        if contract_code and res.get("contract_code") != contract_code:
+            continue
+        if flexibility is not None and abs(float(res.get("flexibility", -1)) - float(flexibility)) > 1e-6:
+            continue
+        return {
+            "saved": {**res, "analysis_id": str(row.id), "created_at": row.created_at},
+            "persistence_available": True,
+        }
+    return {"saved": None, "persistence_available": True}
 
 
 @router.get("/stochastic-analysis/runs/{analysis_id}")

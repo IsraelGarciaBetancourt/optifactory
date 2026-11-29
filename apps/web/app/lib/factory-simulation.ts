@@ -614,7 +614,7 @@ export function comparePresentVsOptimizedSimulation(
 
   const pCost = Number((pSnap.maintenanceCost + pSnap.totalChangeovers * SETUP_COST_PER_LOT).toFixed(2));
   const oCost = Number((oSnap.maintenanceCost + (savedPlan?.setupCost ?? oSnap.totalChangeovers * SETUP_COST_PER_LOT)).toFixed(2));
-  const timeSaved = Math.max(0, pSnap.time - oSnap.time);
+  const timeSaved = pSnap.time - oSnap.time;
   const costSaved = pCost - oCost;
 
   const presentTimeline = pSim.getTimeline();
@@ -655,10 +655,178 @@ export function comparePresentVsOptimizedSimulation(
     savings: {
       timeSaved: Number(timeSaved.toFixed(2)),
       timeSavedPct: pSnap.time > 0 ? Number((timeSaved / pSnap.time * 100).toFixed(2)) : 0,
-      breakdownsAvoided: Math.max(0, pSnap.totalBreakdowns - oSnap.totalBreakdowns),
+      breakdownsAvoided: pSnap.totalBreakdowns - oSnap.totalBreakdowns,
       durabilityGainPct: Number((oSnap.avgDurabilityPct - pSnap.avgDurabilityPct).toFixed(2)),
       costSaved: Number(costSaved.toFixed(2)),
       costSavedPct: pCost > 0 ? Number((costSaved / pCost * 100).toFixed(2)) : 0,
     },
+  };
+}
+
+/* ------------------------------------------------------------------------------------------------
+ * Comparación Integral de Planificación (Antes: referencia independiente vs. Después: corrida principal)
+ * y Modo Aislado de Política Operativa (mismo plan, orden, lotes y liberaciones; solo cambia la política).
+ * Todas las diferencias son con signo (Después − Antes); nunca se recortan a cero.
+ * ---------------------------------------------------------------------------------------------- */
+
+export type SimulationRunMetrics = {
+  makespan: number;
+  completedWithinHorizon: boolean;
+  finishedWithinHorizon: number;
+  expectedQuantity: number;
+  overrunSeconds: number;
+  breakdowns: number;
+  downtime: number;
+  changeovers: number;
+  changeoverTime: number;
+  avgDurabilityPct: number;
+  repairCost: number;
+  setupCost: number;
+  operationalSubtotal: number;
+};
+
+function runConfigMetrics(config: SimulationConfig, horizon: number, setupRate: number, setupCostOverride?: number) {
+  const expected = config.products.reduce((sum, product) => sum + product.quantity, 0);
+  const simulation = new FactorySimulation(config);
+  const atHorizon = simulation.advance(horizon);
+  const finishedWithinHorizon = atHorizon.finishedQuantity;
+  const completedWithinHorizon = atHorizon.complete && Math.abs(finishedWithinHorizon - expected) <= 1e-6;
+  const finalSnap = atHorizon.complete ? atHorizon : simulation.advance(Math.max(1e9, horizon * 50));
+  const setupCost = setupCostOverride ?? finalSnap.totalChangeovers * setupRate;
+  const metrics: SimulationRunMetrics = {
+    makespan: Number(finalSnap.time.toFixed(2)),
+    completedWithinHorizon,
+    finishedWithinHorizon: Number(finishedWithinHorizon.toFixed(4)),
+    expectedQuantity: Number(expected.toFixed(4)),
+    overrunSeconds: Number(Math.max(0, finalSnap.time - horizon).toFixed(2)),
+    breakdowns: finalSnap.totalBreakdowns,
+    downtime: Number(finalSnap.totalDowntime.toFixed(2)),
+    changeovers: finalSnap.totalChangeovers,
+    changeoverTime: Number(finalSnap.totalChangeoverTime.toFixed(2)),
+    avgDurabilityPct: finalSnap.avgDurabilityPct,
+    repairCost: Number(finalSnap.maintenanceCost.toFixed(2)),
+    setupCost: Number(setupCost.toFixed(2)),
+    operationalSubtotal: Number((finalSnap.maintenanceCost + setupCost).toFixed(2)),
+  };
+  const timeline = simulation.getTimeline();
+  const kpis = computeSimulationKpis(timeline, simulation.getLeadTimes(), finalSnap.time, finalSnap.finishedQuantity);
+  return { metrics, timeline, kpis };
+}
+
+function signedDelta(after: SimulationRunMetrics, before: SimulationRunMetrics) {
+  return {
+    makespan: Number((after.makespan - before.makespan).toFixed(2)),
+    finishedWithinHorizon: Number((after.finishedWithinHorizon - before.finishedWithinHorizon).toFixed(4)),
+    overrunSeconds: Number((after.overrunSeconds - before.overrunSeconds).toFixed(2)),
+    breakdowns: after.breakdowns - before.breakdowns,
+    downtime: Number((after.downtime - before.downtime).toFixed(2)),
+    changeovers: after.changeovers - before.changeovers,
+    changeoverTime: Number((after.changeoverTime - before.changeoverTime).toFixed(2)),
+    avgDurabilityPct: Number((after.avgDurabilityPct - before.avgDurabilityPct).toFixed(2)),
+    repairCost: Number((after.repairCost - before.repairCost).toFixed(2)),
+    setupCost: Number((after.setupCost - before.setupCost).toFixed(2)),
+    operationalSubtotal: Number((after.operationalSubtotal - before.operationalSubtotal).toFixed(2)),
+  };
+}
+
+export type IntegralPlanComparisonReport = {
+  kind: "integral";
+  horizonUsed: number;
+  beforeConfig: SimulationConfig;
+  afterConfig: SimulationConfig;
+  beforeTimeline: SimulationInterval[];
+  afterTimeline: SimulationInterval[];
+  beforeKpis: SimulationKpiReport;
+  afterKpis: SimulationKpiReport;
+  before: SimulationRunMetrics;
+  after: SimulationRunMetrics;
+  delta: ReturnType<typeof signedDelta>;
+  samePlan: boolean;
+};
+
+/**
+ * Compara dos planes distintos (cantidades x_ref vs. x* de la corrida principal) en el mismo motor DES,
+ * misma ventana W, rutas y parámetros de máquina. Antes y Después pueden tener cantidades diferentes.
+ */
+export function compareIntegralPlansSimulation(
+  beforeConfig: SimulationConfig,
+  afterConfig: SimulationConfig,
+  horizon: number,
+  options: { setupRate?: number; beforeSetupCost?: number; afterSetupCost?: number } = {},
+): IntegralPlanComparisonReport {
+  const setupRate = options.setupRate ?? SETUP_COST_PER_LOT;
+  const before = runConfigMetrics(beforeConfig, horizon, setupRate, options.beforeSetupCost);
+  const after = runConfigMetrics(afterConfig, horizon, setupRate, options.afterSetupCost);
+  const key = (config: SimulationConfig) => JSON.stringify(config.products.map((p) => [p.code, p.quantity]));
+  return {
+    kind: "integral",
+    horizonUsed: horizon,
+    beforeConfig,
+    afterConfig,
+    beforeTimeline: before.timeline,
+    afterTimeline: after.timeline,
+    beforeKpis: before.kpis,
+    afterKpis: after.kpis,
+    before: before.metrics,
+    after: after.metrics,
+    delta: signedDelta(after.metrics, before.metrics),
+    samePlan: key(beforeConfig) === key(afterConfig),
+  };
+}
+
+export type OperatingPolicy = {
+  label: string;
+  maintenanceMode: "none" | "corrective" | "preventive" | "predictive";
+  changeoverTime: number;
+};
+
+export type IsolatedPolicyComparisonReport = {
+  kind: "isolated";
+  horizonUsed: number;
+  frozenProducts: SimulationConfig["products"];
+  baseline: { policy: OperatingPolicy; config: SimulationConfig; metrics: SimulationRunMetrics; timeline: SimulationInterval[]; kpis: SimulationKpiReport };
+  alternative: { policy: OperatingPolicy; config: SimulationConfig; metrics: SimulationRunMetrics; timeline: SimulationInterval[]; kpis: SimulationKpiReport };
+  delta: ReturnType<typeof signedDelta>;
+};
+
+function applyPolicy(frozen: SimulationConfig, policy: OperatingPolicy, horizon: number): SimulationConfig {
+  const profile = policy.maintenanceMode === "none" ? null : MAINTENANCE_PROFILES[policy.maintenanceMode];
+  const interval = profile ? Math.max(1, Number((horizon * profile.mtbf_fraction).toFixed(3))) : 0;
+  return {
+    ...frozen,
+    // Productos, cantidades, orden, tamaños de lote y liberaciones se copian sin modificar.
+    products: frozen.products.map((product) => ({ ...product, operations: product.operations.map((op) => ({ ...op })) })),
+    changeoverTime: policy.changeoverTime,
+    maintenanceProfile: profile
+      ? {
+          mode: policy.maintenanceMode,
+          breakdownInterval: interval,
+          repairDuration: Math.max(0.2, Number((interval * (profile.downtime_pct / (100 - profile.downtime_pct))).toFixed(3))),
+          repairCost: profile.repair_cost_per_failure,
+          preventiveCost: 0,
+        }
+      : { mode: "none" },
+  };
+}
+
+/** Congela plan, orden, lotes y liberaciones; solo cambia mantenimiento y/o tiempo de cambio (SMED). */
+export function compareIsolatedPolicySimulation(
+  frozenConfig: SimulationConfig,
+  horizon: number,
+  baselinePolicy: OperatingPolicy,
+  alternativePolicy: OperatingPolicy,
+  setupRate: number = SETUP_COST_PER_LOT,
+): IsolatedPolicyComparisonReport {
+  const baseConfig = applyPolicy(frozenConfig, baselinePolicy, horizon);
+  const altConfig = applyPolicy(frozenConfig, alternativePolicy, horizon);
+  const base = runConfigMetrics(baseConfig, horizon, setupRate);
+  const alt = runConfigMetrics(altConfig, horizon, setupRate);
+  return {
+    kind: "isolated",
+    horizonUsed: horizon,
+    frozenProducts: frozenConfig.products,
+    baseline: { policy: baselinePolicy, config: baseConfig, metrics: base.metrics, timeline: base.timeline, kpis: base.kpis },
+    alternative: { policy: alternativePolicy, config: altConfig, metrics: alt.metrics, timeline: alt.timeline, kpis: alt.kpis },
+    delta: signedDelta(alt.metrics, base.metrics),
   };
 }

@@ -100,84 +100,135 @@ export function ModelModule({ onNavigate }: { onNavigate: (id: string) => void }
         </div>
       </header>
 
+      <section className={shared.section} aria-labelledby="model-indices">
+        <h2 id="model-indices">1. Índices, conjuntos y parámetros</h2>
+        <p className={styles.lead}>
+          Conjuntos: <var>P</var> (cables <var>p</var>), <var>T</var> (periodos mensuales <var>t</var>),{" "}
+          <var>M</var> (máquinas <var>m</var>), <var>N</var> (mercados opcionales <var>n</var>),{" "}
+          <var>M<sub>p</sub></var> (máquinas de la ruta del cable <var>p</var>),{" "}
+          <var>P<sub>m</sub></var> (cables procesados en la máquina <var>m</var>) y{" "}
+          <var>𝒟</var> (tuplas <var>(p, n, t)</var> con demanda opcional registrada).
+        </p>
+        <div className={shared.tablePanel}>
+          <table className={shared.variables} aria-labelledby="model-indices">
+            <thead><tr><th scope="col">Parámetros</th><th scope="col">Significado, unidad y procedencia</th></tr></thead>
+            <tbody>
+              {parameters.map(({ symbols, detail }) => (
+                <tr key={detail}>
+                  <th scope="row">{symbols}</th>
+                  <td>{detail}</td>
+                </tr>
+              ))}
+              <tr>
+                <th scope="row">{variable("W", undefined, "ef")}</th>
+                <td>Ventana operativa de programación mensual (210 h = 756,000 s en modo integrado; supuesto de programación, no rolling horizon).</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p className={styles.lead}>
+          <strong>Nota de costos:</strong> {variable("c", "p")} representa el costo unitario agregado de producción proveniente del Excel (USD/m);
+          su composición interna (materia prima vs. mano de obra directa) no está desagregada en la fuente, por lo que no se suman rubros separados que causarían doble conteo.
+        </p>
+      </section>
+
       <section className={shared.section} aria-labelledby="model-variables">
-        <h2 id="model-variables">Variables de decisión</h2>
-        <p className={styles.lead}>Índices: <var>p</var> es el cable, <var>t</var> el periodo, <var>m</var> la máquina y <var>n</var> el mercado. <var>𝒟</var> reúne las combinaciones de cable, mercado y periodo con demanda opcional registrada.</p>
+        <h2 id="model-variables">2. Variables de decisión</h2>
         <div className={shared.tablePanel}>
           <table className={shared.variables} aria-labelledby="model-variables">
-            <thead><tr><th scope="col">Variable</th><th scope="col">Qué decide</th><th scope="col">Dominio y unidad</th></tr></thead>
+            <thead><tr><th scope="col">Variable</th><th scope="col">Qué decide el modelo</th><th scope="col">Unidad</th></tr></thead>
             <tbody>
               {productionModelVariables.map(({ name, symbol, indices, description, unit }) => (
                 <tr key={symbol}>
                   <th scope="row">{name} <span className={shared.symbol}>{variable(symbol, indices)}</span></th>
                   <td>{description}</td>
-                  <td>{symbol === "y" ? "0 o 1" : `Continua ≥ 0 (${unit})`}</td>
+                  <td>{unit}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-        <details className={styles.parameters}>
-          <summary>Consultar los parámetros de las fórmulas</summary>
-          <dl>
-            {parameters.map(({ symbols, detail }) => (
-              <div key={detail}><dt>{symbols}</dt><dd>{detail}</dd></div>
-            ))}
-          </dl>
-        </details>
+      </section>
+
+      <section className={shared.section} aria-labelledby="model-margin">
+        <h2 id="model-margin">3. Función objetivo — F.O. → MAX(Z<sub>A</sub>)</h2>
+        <div className={styles.marginDefinition}>
+          <strong>Maximizar <var>Z<sub>A</sub></var> = <var>M<sub>A</sub></var> − <var>P<sub>N</sub></var></strong>
+          <span>Margen agregado MILP (<var>M<sub>A</sub></var>) menos penalización por demanda opcional no atendida (<var>P<sub>N</sub></var>)</span>
+        </div>
+        <div className={shared.tablePanel}>
+          <table className={`${shared.variables} ${styles.marginTable}`} aria-labelledby="model-margin">
+            <thead><tr><th scope="col">Partida</th><th scope="col">Término en <var>Z<sub>A</sub></var></th></tr></thead>
+            <tbody>
+              {objectiveTerms.map(({ label, sign, expression }) => (
+                <tr key={label}>
+                  <th scope="row">{label}</th>
+                  <td><span className={sign === "+" ? styles.income : styles.cost}>{sign}</span> {expression}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className={styles.lead}>
+          <strong>Diferencia entre objetivo agregado (<var>Z<sub>A</sub></var>) y margen efectivo (<var>M<sub>seq</sub></var>, <var>Z<sub>ef</sub></var>):</strong>{" "}
+          en modo integrado (MILP + DES), el solver optimiza <var>Z<sub>A</sub></var> usando la cota inferior de cambios {variable("k", "mt")};
+          luego el simulador de eventos discretos evalúa la secuencia factible por mes, obteniendo costos efectivos de máquina, cambios reales y reparaciones por falla,
+          lo que produce el margen efectivo <var>M<sub>seq</sub></var> y el resultado efectivo penalizado{" "}
+          <var>Z<sub>ef</sub> = M<sub>seq</sub> − P<sub>N</sub></var>, con reconciliación exacta{" "}
+          <var>Z<sub>A</sub> − Z<sub>ef</sub> = ΔC<sub>maq</sub> + ΔC<sub>setup</sub> + C<sub>rep</sub></var>.
+          En modo correctivo integrado, {variable("C", undefined, "mant")} = 0 USD/máquina para no duplicar el cobro de las reparaciones simuladas.
+        </p>
       </section>
 
       <section className={shared.section} aria-labelledby="model-constraints">
-        <h2 id="model-constraints">Restricciones del módulo 05</h2>
+        <h2 id="model-constraints">4. Restricciones — s.t.</h2>
         <div className={styles.rules}>
           <article className={styles.rule}>
-            <h3>Contratos y balance de inventario</h3>
+            <h3>A. Contratos obligatorios y balance de inventario (∀ p ∈ P, t ∈ T)</h3>
             <Equation>
               <span>{variable("I", "p,t−1")} + {variable("x", "pt")}</span>
               <span>=</span>
-              <span>{variable("d", "pt", "C")} + {sum("n")} {variable("q", "pnt")} + {variable("I", "pt")}</span>
+              <span>{variable("d", "pt", "C")} + {sum("n:(p,n,t)∈𝒟")} {variable("q", "pnt")} + {variable("I", "pt")}</span>
             </Equation>
-            <p>Para cada cable y periodo, el stock anterior más la producción cubre los pedidos pactados, las ventas opcionales y el stock al cierre. El primer periodo parte del stock inicial {variable("I", "p", "0")}.</p>
+            <p>El primer periodo parte del stock inicial {variable("I", "p", "0")}. Garantiza el cumplimiento del 100 % de la demanda contractual {variable("d", "pt", "C")}.</p>
           </article>
 
           <article className={styles.rule}>
-            <h3>Ventas sin contrato</h3>
-            <Equation>0 ≤ {variable("q", "pnt")} ≤ {variable("d", "pnt", "N")}</Equation>
-            <p>El límite se aplica por cable, mercado y periodo. La referencia de solo contratos fija {variable("q", "pnt")} en cero.</p>
-            <Equation>{sum("𝒟")} {variable("q", "pnt")} ≥ {variable("η")} {sum("𝒟")} {variable("d", "pnt", "N")}</Equation>
-            <p>Para el plan con ventas opcionales, el mínimo global se exige si se configura un servicio positivo y la demanda opcional total es mayor que cero.</p>
+            <h3>B. Ventas opcionales y servicio mínimo global</h3>
+            <Equation>0 ≤ {variable("q", "pnt")} ≤ {variable("d", "pnt", "N")} &nbsp; ∀ (p, n, t) ∈ 𝒟</Equation>
+            <p>La corrida de referencia de solo contratos fija {variable("q", "pnt")} = 0.</p>
+            <Equation>{sum("𝒟")} {variable("q", "pnt")} ≥ {variable("η")} {sum("𝒟")} {variable("d", "pnt", "N")} &nbsp; (si η &gt; 0)</Equation>
           </article>
 
           <article className={styles.rule}>
-            <h3>Activación y tamaño de lote</h3>
+            <h3>C. Activación de producción y lote mínimo condicional (∀ p ∈ P, t ∈ T)</h3>
             <Equation>
               <span>{variable("x", "pt")} ≤ {variable("U", "pt")} {variable("y", "pt")},</span>
               <span>{variable("x", "pt")} ≥ {variable("κ")} {variable("L", "p")} {variable("y", "pt")}</span>
             </Equation>
-            <p>Con {variable("y", "pt")} = 0, la producción es cero. La segunda desigualdad se aplica cuando el lote mínimo está habilitado. {variable("κ")} multiplica el mínimo del Excel.</p>
+            <p>La cota inferior aplica cuando el lote mínimo está activo. {variable("U", "pt")} es la cota superior por máquina más restrictiva en <var>M<sub>p</sub></var>.</p>
             <Equation>
               <span>{variable("U", "pt")} = min<sub>m ∈ Mₚ</sub></span>
               <span className={styles.fraction}>
-                <span>{variable("R", "m1")} + {variable("O", "m1")}</span>
+                <span>{variable("R", "mt", "ef")} + {variable("O", "mt", "ef")} − {variable("τ", undefined, "leg")}</span>
                 <span>{variable("a", "pm")}</span>
               </span>
             </Equation>
-            <p>La cota toma la máquina más restrictiva entre las que procesan ese cable ({variable("M", "p")}).</p>
           </article>
 
           <article className={styles.rule}>
-            <h3>Carga y capacidad de máquinas</h3>
+            <h3>D. Carga, cambios de formato, capacidades y ventana operativa (∀ m ∈ M, t ∈ T)</h3>
             <Equation>
               <span>{variable("r", "mt")} + {variable("o", "mt")} =</span>
               <span>{sum("p ∈ Pₘ")} {variable("a", "pm")} {variable("x", "pt")} + {variable("τ")} {variable("k", "mt")}</span>
             </Equation>
-            <Equation>{variable("k", "mt")} ≥ 0, {variable("k", "mt")} ≥ {sum("p ∈ Pₘ")} {variable("y", "pt")} − 1</Equation>
-            <p>El 05 reserva como mínimo un cambio por cada formato adicional en la máquina. La secuencia 3D determina los cambios efectivos.</p>
+            <Equation>{variable("k", "mt")} ≥ {sum("p ∈ Pₘ")} {variable("y", "pt")} − 1 &nbsp; (modo integrado con τ &gt; 0 o F &gt; 0)</Equation>
             <Equation>
-              <span>{variable("r", "mt")} ≤ {variable("R", "m1")},</span>
-              <span>{variable("o", "mt")} ≤ {variable("O", "m1")}</span>
+              <span>{variable("r", "mt")} ≤ {variable("R", "mt", "ef")},</span>
+              <span>{variable("o", "mt")} ≤ {variable("O", "mt", "ef")},</span>
+              <span>{variable("r", "mt")} + {variable("o", "mt")} ≤ min({variable("W", undefined, "ef")}, {variable("R", "mt", "ef")} + {variable("O", "mt", "ef")})</span>
             </Equation>
-            <p>Los límites regular y extra usan la capacidad del primer periodo de cada máquina. El 3D comprueba las paradas dentro de la ventana operativa mensual.</p>
+            <p>En búsqueda exploratoria de secuencias factibles (cuando un mes excede 210 h en el DES), se agregan cortes temporales de carga sobre el mes fallido con factores β<sub>j</sub> ∈ &#123;0.98, 0.94, 0.88, 0.78, 0.65&#125; conservando siempre la cota superior del intento base β<sub>0</sub> = 1.0.</p>
             {capacity && source && (
               <div className={styles.capacityExample}>
                 <strong>Base del archivo activo · {capacityRange} por máquina</strong>
@@ -190,23 +241,30 @@ export function ModelModule({ onNavigate }: { onNavigate: (id: string) => void }
         </div>
       </section>
 
-      <section className={shared.section} aria-labelledby="model-margin">
-        <h2 id="model-margin">Cómo se calcula el margen</h2>
-        <div className={styles.marginDefinition}><strong>Maximizar <var>Z</var></strong><span>Ingresos por ventas − costos y penalizaciones configuradas</span></div>
-        <div className={shared.tablePanel}>
-          <table className={`${shared.variables} ${styles.marginTable}`} aria-labelledby="model-margin">
-            <thead><tr><th scope="col">Partida</th><th scope="col">Término en <var>Z</var></th></tr></thead>
+      <section className={shared.section} aria-labelledby="model-domains">
+        <h2 id="model-domains">5. Dominio de las variables y modos de ejecución</h2>
+        <Equation>
+          {variable("x", "pt")}, {variable("I", "pt")} ≥ 0; &nbsp;
+          {variable("q", "pnt")} ≥ 0; &nbsp;
+          {variable("r", "mt")}, {variable("o", "mt")}, {variable("k", "mt")} ≥ 0; &nbsp;
+          {variable("y", "pt")} ∈ &#123;0, 1&#125;
+        </Equation>
+        <div className={shared.tablePanel} style={{ marginTop: 12 }}>
+          <table className={shared.variables} aria-label="Diferencias entre modo integrado y modo legacy">
+            <thead>
+              <tr>
+                <th scope="col">Aspecto</th>
+                <th scope="col">Modo Integrado (MILP + DES · predeterminado en UI/API)</th>
+                <th scope="col">Modo Legacy (MILP agregado)</th>
+              </tr>
+            </thead>
             <tbody>
-              {objectiveTerms.map(({ label, sign, expression }) => (
-                <tr key={label}>
-                  <th scope="row">{label}</th>
-                  <td><span className={sign === "+" ? styles.income : styles.cost}>{sign}</span> {expression}</td>
-                </tr>
-              ))}
+              <tr><th scope="row">Cambios de formato</th><td>Cota inferior continua {variable("k", "mt")} en MILP + cambios efectivos medidos en el simulador DES.</td><td>Aproximación lineal por activación ({variable("τ")} y {variable("F")} por cada {variable("y", "pt")}).</td></tr>
+              <tr><th scope="row">Mantenimiento y paradas</th><td>Paradas simuladas en DES; modo correctivo no cobra programa fijo (0 USD/máq), solo reparaciones.</td><td>Factor de capacidad (1 − downtime %) y costo fijo agregado por máquina.</td></tr>
+              <tr><th scope="row">Ventana mensual</th><td>Exige {variable("r", "mt")} + {variable("o", "mt")} ≤ {variable("W", undefined, "ef")} y valida finalización de lotes en DES.</td><td>Solo exige límites {variable("R", "mt", "ef")} y {variable("O", "mt", "ef")}.</td></tr>
             </tbody>
           </table>
         </div>
-        <p className={styles.lead}>{variable("B", undefined, "C")} suma los metros pactados por cliente multiplicados por su precio efectivo (precio base × (1 − descuento)). El costo fijo de mantenimiento se aplica una vez al horizonte por máquina. La fórmula mensual usa el mínimo de cambios {variable("k", "mt")}. El margen de la corrida guardada incorpora los cambios y reparaciones de la secuencia verificada. El valor objetivo descuenta además la penalización opcional.</p>
       </section>
 
       <section className={`${shared.section} ${styles.scope}`} aria-labelledby="model-scope">

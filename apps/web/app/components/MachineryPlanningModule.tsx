@@ -368,7 +368,7 @@ export function MachineryPlanningModule() {
                       <span>Downtime {maintData.milp_comparison.with.downtime_pct}% · Costo programa {usd(maintData.milp_comparison.with.program_cost)}</span>
                     </article>
                     <article className="pitch-card is-delta">
-                      <small>Ganancia real validada en el optimizador</small>
+                      <small>Diferencia de margen modelado (MILP agregado)</small>
                       <strong>{maintData.milp_comparison.margin_gain_usd >= 0 ? "+" : ""}{usd(maintData.milp_comparison.margin_gain_usd)}</strong>
                       <span>Recalculado con HiGHS sobre el mismo dataset</span>
                     </article>

@@ -20,6 +20,7 @@ from app.models import domain
 from app.services.datasets import get_active_dataset
 from app.services.operational_assumptions import MAINTENANCE_PROFILES
 from app.services.production_optimization import OptimizationInputError, ZERO
+from app.services.production_scheduling import compute_engine_fingerprint
 from app.services.solver_diagnostics import solve_with_diagnostics
 
 
@@ -834,6 +835,7 @@ def build_stochastic_analysis(
             "coefficients": _snapshot_value(base),
             "index_encoding": "compound keys are JSON arrays; decimals are strings",
             "model_code_sha256": sha256(Path(__file__).read_bytes()).hexdigest(),
+            "engine_fingerprint": compute_engine_fingerprint(Path(__file__).resolve()),
             "solver_version": highspy.Highs().version(), "pyomo_version": pyomo.__version__,
             "options": {"hurwicz_alpha": hurwicz_alpha, "shortage_penalty_multiplier": shortage_penalty_multiplier,
                         "monte_carlo_iterations": monte_carlo_iterations, "demand_volatility_pct": demand_volatility_pct,

@@ -16,19 +16,41 @@ import {
   Warehouse,
 } from "lucide-react";
 import { summarizeBaseCapacity } from "../lib/production-capacity";
-import { productionModelVariables } from "../lib/production-model-variables";
 import { useActiveProductionResources } from "../lib/use-active-production-resources";
 import { formatHours } from "../lib/project-units";
 import styles from "./ContextModelModule.module.css";
 
 const formatMeters = new Intl.NumberFormat("es-PE", { maximumFractionDigits: 2 });
 
-const constraints = [
-  { title: "Pedidos con contrato", icon: ClipboardCheck, metric: "contracts", description: "Los pedidos pactados de cada cable y mes se cubren con el inventario disponible y la nueva producción." },
-  { title: "Balance de inventario", icon: Warehouse, metric: "inventory", description: "El stock al cierre es lo que había al inicio más lo fabricado, menos los metros vendidos con y sin contrato." },
-  { title: "Ventas sin contrato", icon: Truck, description: "Las ventas quedan limitadas por la demanda de cada cable, mercado y mes. El usuario puede fijar un mínimo global de atención." },
-  { title: "Tamaño de lote", icon: Layers, metric: "lot", description: "Para fabricar un cable, se activa su lote. El mínimo se aplica si está habilitado y el máximo depende de la capacidad de su ruta." },
-  { title: "Valores permitidos", icon: Ruler, description: "Las cantidades y los tiempos deben ser cero o positivos. La activación de un lote solo puede valer 0 o 1." },
+const planningChallenges = [
+  { title: "Pedidos con contrato", icon: ClipboardCheck, metric: "contracts", description: "Compromisos pactados de entrega por cable y mes que deben cubrirse al 100 % con inventario previo y nueva producción." },
+  { title: "Balance de inventario", icon: Warehouse, metric: "inventory", description: "Anticipar producción en meses de menor carga permite absorber picos estacionales, pagando costo de almacenamiento mensual." },
+  { title: "Demanda opcional multimercado", icon: Truck, description: "Pedidos sin contrato con precios diferenciados por mercado y mes; el modelo decide selectivamente cuáles atender según margen." },
+  { title: "Lotes mínimos y cambios de formato", icon: Layers, metric: "lot", description: "Activar un cable implica respetar su lote mínimo y asumir tiempos/costos de preparación al cambiar de formato en máquina." },
+  { title: "Equilibrio horas regulares vs. extra", icon: Ruler, description: "Exceder la capacidad regular obliga a usar horas extraordinarias con sobrecosto y puede comprometer la ventana operativa." },
+] as const;
+
+const abrEthicsMatrix = [
+  {
+    dimension: "Energía y emisiones",
+    included: "Se mide indirectamente mediante horas de uso regular y extraordinario por máquina.",
+    limitation: "No se modelan kWh, tarifas eléctricas ni kg de CO₂ porque el archivo maestro no provee factores energéticos ni de emisión.",
+  },
+  {
+    dimension: "Materiales y mermas",
+    included: "El costo unitario agregado c_p del Excel captura el costo por metro fabricado.",
+    limitation: "No existe BOM desagregado (cobre, PVC, aislantes) ni tasa de merma física por cambio de formato en el dataset base.",
+  },
+  {
+    dimension: "Seguridad laboral y horas extra",
+    included: "Cada máquina respeta límites separados de tiempo regular R_m1 y extraordinario O_m1, más ventana mensual de 210 h.",
+    limitation: "No se modelan turnos nominales, fatiga de operarios ni normativas laborales específicas por planta.",
+  },
+  {
+    dimension: "Compromisos comerciales y transparencia",
+    included: "Cumplimiento contractual obligatorio del 100 % en M05; cualquier faltante en referencia convencional o estocástico se reporta explícitamente sin inventar compras externas.",
+    limitation: "Los márgenes son resultados modelados del caso académico, no estados financieros auditados ni ganancias históricas reales.",
+  },
 ] as const;
 
 export function ContextModule({ onNavigate }: { onNavigate: (id: string) => void }) {
@@ -48,33 +70,38 @@ export function ContextModule({ onNavigate }: { onNavigate: (id: string) => void
       <header className={styles.hero}>
         <div className={styles.heroMain}>
           <div className={styles.intro}>
-            <h1>Contexto de la fábrica</h1>
-            <p>La fábrica produce cables eléctricos, atiende pedidos por contrato y vende también en mercados abiertos.</p>
+            <p className="eyebrow">1. La empresa y su actividad · Caso académico</p>
+            <h1>Contexto de la fábrica de cables</h1>
+            <p>
+              OptiFactory modela la planificación táctica y operativa de una planta manufacturera de cables eléctricos
+              que atiende simultáneamente contratos obligatorios y demanda opcional en múltiples mercados a lo largo de
+              un horizonte multipedido.
+            </p>
             <button className={styles.primaryAction} type="button" onClick={() => onNavigate("etl")}>
-              Empezar con mi archivo <ArrowRight size={16} aria-hidden="true" />
+              Cargar o revisar datos maestros (01) <ArrowRight size={16} aria-hidden="true" />
             </button>
           </div>
           <section className={styles.objective} aria-labelledby="factory-goal">
-            <h2 id="factory-goal"><Target size={19} aria-hidden="true" /> Objetivo del plan</h2>
-            <p>Maximizar el margen operativo en USD.</p>
-            <span>Ingresos por ventas menos costos, con el 100 % de los pedidos por contrato atendidos.</span>
+            <h2 id="factory-goal"><Target size={19} aria-hidden="true" /> 4. Objetivo económico</h2>
+            <p>Maximizar el margen operativo modelado (USD).</p>
+            <span>Ingresos contractuales y opcionales menos costos de producción, máquinas, inventario, setup y mantenimiento, cumpliendo el 100 % de los contratos.</span>
           </section>
         </div>
         {source && <dl className={styles.facts} aria-label={`Datos de ${source.dataset.original_filename}`}>
           <div><dt>Tipos de cable</dt><dd>{source.summary.product_count}</dd></div>
-          <div><dt>Máquinas</dt><dd>{source.summary.machine_count}</dd></div>
-          <div><dt>Meses de planificación</dt><dd>{source.summary.period_count}</dd></div>
+          <div><dt>Máquinas en catálogo</dt><dd>{source.summary.machine_count}</dd></div>
+          <div><dt>Periodos mensuales</dt><dd>{source.summary.period_count}</dd></div>
           <div><dt>Escenarios de demanda</dt><dd>{source.summary.scenario_count ?? "—"}</dd></div>
         </dl>}
       </header>
 
-      <section className={styles.section} aria-labelledby="factory-constraints">
-        <h2 id="factory-constraints">Restricciones del plan</h2>
+      <section className={styles.section} aria-labelledby="factory-process">
+        <h2 id="factory-process">2. El proceso productivo y 3. El problema de planificación</h2>
         <ul className={styles.constraints}>
           <li>
             <article className={styles.constraint}>
               <Clock3 size={18} aria-hidden="true" />
-              <h3>Capacidad de las máquinas</h3>
+              <h3>Capacidad de máquinas y rutas</h3>
               <div className={styles.constraintDetails}>
                 {capacity ? <>
                   <strong>{formatHours(capacity.minTotal)}{capacity.maxTotal !== capacity.minTotal && ` a ${formatHours(capacity.maxTotal)}`} por máquina</strong>
@@ -86,11 +113,11 @@ export function ContextModule({ onNavigate }: { onNavigate: (id: string) => void
                   {!source && !sourceError && <p>Consultando el archivo activo…</p>}
                   <p role="status">{sourceError || (source && "El archivo activo tiene datos de capacidad incompletos.")}</p>
                 </>}
-                <p>El plan dispone de una ventana de 210 h operativas por mes. El simulador incluye los cambios de formato y las paradas configurados.</p>
+                <p>Cada cable recorre una ruta secuencial de máquinas con tiempos de proceso específicos (s/m) dentro de una ventana de programación de 210 h/mes.</p>
               </div>
             </article>
           </li>
-          {constraints.map((constraint) => {
+          {planningChallenges.map((constraint) => {
             const { title, icon: Icon, description } = constraint;
             const value = "metric" in constraint ? metrics[constraint.metric] : null;
             return (
@@ -109,46 +136,51 @@ export function ContextModule({ onNavigate }: { onNavigate: (id: string) => void
         </ul>
       </section>
 
-      <section className={styles.section} aria-labelledby="factory-variables">
-        <h2 id="factory-variables">Variables de decisión</h2>
+      <section className={`${styles.section} ${styles.schedule}`} aria-labelledby="factory-solution">
+        <h2 id="factory-solution">5. La solución propuesta: OptiFactory (MILP + Simulación DES)</h2>
+        <dl className={styles.checks}>
+          <div>
+            <dt>Capa 1 · Optimización MILP (Módulo 05)</dt>
+            <dd>Resuelve un programa lineal entero mixto con Pyomo y HiGHS para determinar cantidades óptimas, ventas opcionales, inventarios y uso de capacidad (Z_A).</dd>
+          </div>
+          <div>
+            <dt>Capa 2 · Validación de Secuencias y Simulación 3D (Módulo 09)</dt>
+            <dd>Verifica mediante eventos discretos (DES) que los lotes de cada mes completen dentro de la ventana de 210 h con sus cambios de formato y paradas, obteniendo el margen efectivo (M_seq y Z_ef).</dd>
+          </div>
+        </dl>
+        <p className={styles.capacity}>
+          <strong>Rol del asistente IA:</strong> Kusky IA únicamente explica y consulta evidencia numérica ya calculada y persistida; nunca decide planes de producción ni sustituye al solver matemático.
+        </p>
+      </section>
+
+      <section className={styles.section} aria-labelledby="factory-abr">
+        <h2 id="factory-abr">6. Alcance, supuestos y matriz de ética, sostenibilidad y límites (ABR)</h2>
         <div className={styles.tablePanel}>
-          <table className={styles.variables} aria-labelledby="factory-variables">
+          <table className={styles.variables} aria-labelledby="factory-abr">
             <thead>
-              <tr><th scope="col">Variable</th><th scope="col">Qué decide el modelo</th><th scope="col">Unidad</th></tr>
+              <tr>
+                <th scope="col">Dimensión</th>
+                <th scope="col">Qué cubre OptiFactory con datos verificados</th>
+                <th scope="col">Límite metodológico explícito (sin datos inventados)</th>
+              </tr>
             </thead>
             <tbody>
-              {productionModelVariables.map(({ name, symbol, indices, description, unit }) => (
-                <tr key={symbol}>
-                  <th scope="row">{name} <span className={styles.symbol}><i>{symbol}</i><sub>{indices}</sub></span></th>
-                  <td>{description}</td>
-                  <td className={styles.unit}>{unit}</td>
+              {abrEthicsMatrix.map((row) => (
+                <tr key={row.dimension}>
+                  <th scope="row">{row.dimension}</th>
+                  <td>{row.included}</td>
+                  <td>{row.limitation}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-        <p className={styles.inputNote}><strong>Datos de entrada.</strong> Demanda, precios, costos, stock inicial, tiempos de proceso y capacidad.</p>
-      </section>
-
-      <section className={`${styles.section} ${styles.schedule}`} aria-labelledby="factory-schedule">
-        <h2 id="factory-schedule">Del plan mensual al cronograma 3D</h2>
-        <dl className={styles.checks}>
-          <div>
-            <dt>05 · Optimización</dt>
-            <dd>Calcula la producción y las ventas y comprueba con el motor del 3D que todos los lotes de cada mes terminen dentro de la ventana operativa.</dd>
-          </div>
-          <div>
-            <dt>09 · Simulador 3D</dt>
-            <dd>Reproduce la secuencia guardada del mes seleccionado, con las mismas cantidades, rutas, tiempos de cambio y paradas del plan.</dd>
-          </div>
-        </dl>
-        <p className={styles.capacity}>El modelo repite la capacidad base del primer periodo de cada máquina y respeta por separado los límites de tiempo regular y extraordinario.</p>
       </section>
 
       <nav className={styles.actions} aria-label="Accesos desde el contexto de la fábrica">
-        <button type="button" onClick={() => onNavigate("model")}><Calculator size={16} aria-hidden="true" /> Ver formulación matemática</button>
-        <button type="button" onClick={() => onNavigate("optimization")}><Sparkles size={16} aria-hidden="true" /> Optimizar (05)</button>
-        <button type="button" onClick={() => onNavigate("before-after")}><Scale size={16} aria-hidden="true" /> Antes vs. Ahora (05B)</button>
+        <button type="button" onClick={() => onNavigate("model")}><Calculator size={16} aria-hidden="true" /> Ver formulación matemática (04)</button>
+        <button type="button" onClick={() => onNavigate("optimization")}><Sparkles size={16} aria-hidden="true" /> Optimizar plan (05)</button>
+        <button type="button" onClick={() => onNavigate("before-after")}><Scale size={16} aria-hidden="true" /> Antes vs. Después (05B)</button>
         <button type="button" onClick={() => onNavigate("planning")}><Factory size={16} aria-hidden="true" /> Maquinaria (06)</button>
         <button type="button" onClick={() => onNavigate("inventory")}><TrendingUp size={16} aria-hidden="true" /> Inventarios (07)</button>
       </nav>

@@ -90,12 +90,84 @@ type BeforeAfterBridgeItem = {
   value: number;
 };
 
+type PrincipalComparison = {
+  source_of_truth: string;
+  before_reference: BeforeAfterMetrics & {
+    policy_name: string;
+    des_evaluated: boolean;
+    effective_objective_zef: number;
+    optional_penalty_pn: number;
+    maintenance_fixed_cost: number;
+    maintenance_repair_cost: number;
+    contracts_fulfilled: boolean;
+    contract_shortage_units: number;
+    contract_fulfillment_pct: number;
+    comparable_at_full_contract_service: boolean;
+    comparability_note: string;
+  };
+  after_principal: BeforeAfterMetrics & {
+    run_id: string;
+    dataset_id: string;
+    optimization_mode: string;
+    solver_status: string | null;
+    engine_fingerprint?: string | null;
+    effective_objective_zef: number;
+    aggregate_margin_ma: number;
+    aggregate_objective_za: number;
+    optional_penalty_pn: number;
+    maintenance_fixed_cost: number;
+    maintenance_repair_cost: number;
+    contracts_fulfilled: boolean;
+    contract_shortage_units: number;
+    contract_fulfillment_pct: number;
+  };
+  delta: {
+    margin_delta_usd: number;
+    effective_objective_delta_usd: number;
+    margin_improvement_pct: number | null;
+    revenue_delta_usd: number;
+    cost_delta_usd: number;
+    optional_opportunity_cost_delta_usd: number;
+    service_rate_delta_pts: number;
+    contract_shortage_delta_units: number;
+    overstock_delta_units: number;
+  };
+  period_comparison: Array<{
+    period: number;
+    before_margin: number;
+    after_margin: number;
+    before_cost: number;
+    after_cost: number;
+    before_unmet_demand: number;
+    after_unmet_demand: number;
+    before_inventory: number;
+    after_inventory: number;
+  }>;
+  cost_bridge: Array<{
+    category: string;
+    before: number;
+    after: number;
+    difference: number;
+  }>;
+  comparability: {
+    same_dataset: boolean;
+    same_scenario: boolean;
+    same_operational_assumptions: boolean;
+    same_evaluator: boolean;
+    before_contracts_fulfilled: boolean;
+    comparable_at_full_contract_service: boolean;
+    note: string;
+  };
+};
+
 type BeforeAfterResponse = {
   run_id: string;
   scenario: number;
   contract_code: string;
   flexibility: number;
   base_run_margin?: number;
+  principal_comparison?: PrincipalComparison;
+  auxiliary_laboratory_note?: string;
   present: BeforeAfterMetrics;
   optimized: BeforeAfterMetrics;
   steps: BeforeAfterStep[];
@@ -199,6 +271,14 @@ type StochasticResponse = {
 
 const usd = (val: number | null | undefined) =>
   new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 }).format(Number(val ?? 0));
+const signedUsd = (val: number | null | undefined) => {
+  const n = Number(val ?? 0);
+  return `${n >= 0 ? "+" : ""}${usd(n)}`;
+};
+const signedNum = (val: number | null | undefined, digits = 2) => {
+  const n = Number(val ?? 0);
+  return `${n >= 0 ? "+" : ""}${n.toLocaleString("es-PE", { maximumFractionDigits: digits })}`;
+};
 const num = (val: number | null | undefined, digits = 2) =>
   Number(val ?? 0).toLocaleString("es-PE", { maximumFractionDigits: digits });
 
@@ -322,11 +402,35 @@ export function BeforeAfterStochasticModule({ onNavigate }: { onNavigate?: (id: 
     }
   }, [tab, runId, baData, baLoading, loadBeforeAfter]);
 
-  useEffect(() => {
-    if (tab === "stochastic" && termKey && !stochData && !stochLoading) {
-      void loadStochastic(termKey);
+  const [stochCheckedSaved, setStochCheckedSaved] = useState(false);
+
+  const loadLatestStochastic = useCallback(async (selectedTerm: string) => {
+    try {
+      const qs = new URLSearchParams();
+      if (selectedTerm && selectedTerm.includes(":")) {
+        const [contractCode, flex] = selectedTerm.split(":");
+        qs.set("contract_code", contractCode);
+        qs.set("flexibility", flex);
+      }
+      const res = await authenticatedFetch(`${api}/production-optimization/stochastic-analysis/latest?${qs.toString()}`, { cache: "no-store" });
+      if (res.ok) {
+        const payload = await res.json();
+        if (payload?.saved) {
+          setStochData(payload.saved as StochasticResponse);
+        }
+      }
+    } catch {
+      // Non-blocking lookup; user can always click to execute.
+    } finally {
+      setStochCheckedSaved(true);
     }
-  }, [tab, termKey, stochData, stochLoading, loadStochastic]);
+  }, []);
+
+  useEffect(() => {
+    if (tab === "stochastic" && termKey && !stochData && !stochLoading && !stochCheckedSaved) {
+      void loadLatestStochastic(termKey);
+    }
+  }, [tab, termKey, stochData, stochLoading, stochCheckedSaved, loadLatestStochastic]);
 
   const succeededRuns = useMemo(
     () => overview?.recent_runs.filter((r) => r.status === "succeeded" && r.result_summary.plan_type !== "contract_only") ?? [],
@@ -352,14 +456,15 @@ export function BeforeAfterStochasticModule({ onNavigate }: { onNavigate?: (id: 
     <div className="module-view">
       <section className="module-hero">
         <div className="module-hero-copy">
-          <p className="eyebrow">Módulo 05B · Demostración Comercial e Incertidumbre</p>
+          <p className="eyebrow">Módulo 05B · Evaluación Comparativa e Incertidumbre</p>
           <div className="module-title-row">
             <span><Scale size={23} /></span>
-            <h1>Simulador Antes vs. Ahora y Decisión Estocástica</h1>
+            <h1>Comparativo Antes vs. Después y Decisión Estocástica</h1>
           </div>
           <p>
-            Demuestra el valor económico de implementar OptiFactory frente a la situación actual sin optimización
-            y evalúa el mejor plan único ante los 6 escenarios de demanda mediante programación estocástica y Monte Carlo.
+            Contrasta la corrida principal persistida del Módulo 05 frente a una referencia académica convencional independiente
+            (sin MILP ni anticipación multiperíodo) bajo el mismo dataset, escenario y evaluador, y evalúa planes bajo incertidumbre
+            con programación estocástica de dos etapas y Monte Carlo.
           </p>
         </div>
         <span className="module-status available"><span className="connection-dot" />HiGHS MILP + Estocástico</span>
@@ -452,46 +557,161 @@ export function BeforeAfterStochasticModule({ onNavigate }: { onNavigate?: (id: 
 
               {baError && <section className="resource-state error"><AlertTriangle size={20} /><div><strong>Error en comparativo</strong><p>{baError}</p></div></section>}
 
+              {baData && baData.principal_comparison && (() => {
+                const pc = baData.principal_comparison;
+                const before = pc.before_reference;
+                const after = pc.after_principal;
+                return (
+                  <>
+                    <section className="pitch-banner">
+                      <h2>Comparación Principal · Referencia Académica (Antes) vs. Corrida Persistida M05 (Después)</h2>
+                      <p style={{ fontSize: 13 }}>
+                        Fuente de verdad del estado &quot;Después&quot;: corrida persistida <code>{after.run_id.slice(0, 8)}</code> · modo{" "}
+                        <strong>{after.optimization_mode === "integrated" ? "Integrado (MILP + DES)" : "Legacy (MILP agregado)"}</strong> · estado{" "}
+                        <code>{after.solver_status ?? "—"}</code>
+                        {after.engine_fingerprint && <> · huella <code>{after.engine_fingerprint.slice(0, 17)}…</code></>}
+                      </p>
+                      <div className="pitch-cards">
+                        <article className="pitch-card is-present">
+                          <small>Antes · Referencia académica independiente (L4L/FIFO)</small>
+                          <strong>{usd(before.margin)}</strong>
+                          <span>
+                            Z_ef {usd(before.effective_objective_zef)} · Costo total {usd(before.total_cost)}
+                            <br />Contratos {num(before.contract_fulfillment_pct)}% · Servicio opcional {num(before.service_rate_pct)}%
+                          </span>
+                        </article>
+                        <article className="pitch-card is-optimized">
+                          <small>Después · Corrida principal persistida (M05)</small>
+                          <strong>{usd(after.margin)}</strong>
+                          <span>
+                            Z_ef {usd(after.effective_objective_zef)} · Z_A {usd(after.aggregate_objective_za)} · Costo {usd(after.total_cost)}
+                            <br />Contratos 100 % · Servicio opcional {num(after.service_rate_pct)}% · {after.active_lots} lotes
+                          </span>
+                        </article>
+                        <article className="pitch-card is-delta">
+                          <small>Diferencia de margen modelado (Después − Antes)</small>
+                          <strong>{signedUsd(pc.delta.margin_delta_usd)}</strong>
+                          <span>
+                            {pc.delta.margin_improvement_pct !== null ? `${signedNum(pc.delta.margin_improvement_pct)}% variación relativa · ` : ""}
+                            ΔZ_ef {signedUsd(pc.delta.effective_objective_delta_usd)} · {signedNum(pc.delta.service_rate_delta_pts)} pts servicio opcional
+                          </span>
+                        </article>
+                      </div>
+                      <p style={{ marginTop: 10, fontSize: 12.5, opacity: 0.92 }}>
+                        <strong>Comparabilidad:</strong> {pc.comparability.note}
+                      </p>
+                    </section>
+
+                    <section className="optimization-results-grid" style={{ marginTop: 14 }}>
+                      <article className="optimization-panel">
+                        <div className="optimization-panel-heading"><div><p className="eyebrow">Evolución mensual (P1–P12)</p><h2>Margen mensual: Referencia vs. Corrida Principal</h2></div><span>USD</span></div>
+                        <div className="optimization-chart">
+                          <ResponsiveContainer width="100%" height="100%">
+                            <BarChart data={pc.period_comparison} margin={{ top: 10, right: 14, left: 0, bottom: 0 }}>
+                              <CartesianGrid stroke="#e6ebf2" strokeDasharray="3 3" />
+                              <XAxis dataKey="period" tickFormatter={(v) => `P${v}`} tick={{ fontSize: 12 }} />
+                              <YAxis tick={{ fontSize: 12 }} />
+                              <Tooltip formatter={(val) => usd(val as number)} labelFormatter={(l) => `Periodo ${l}`} />
+                              <Legend wrapperStyle={{ fontSize: "12px" }} />
+                              <Bar dataKey="before_margin" name="Antes (Referencia L4L/FIFO)" fill="#e11d48" radius={[4, 4, 0, 0]} />
+                              <Bar dataKey="after_margin" name="Después (Corrida principal M05)" fill="#0f62fe" radius={[4, 4, 0, 0]} />
+                            </BarChart>
+                          </ResponsiveContainer>
+                        </div>
+                      </article>
+
+                      <article className="optimization-panel">
+                        <div className="optimization-panel-heading"><div><p className="eyebrow">Estructura de costos</p><h2>Puente de costos (mismo evaluador)</h2></div><span>USD</span></div>
+                        <div className="optimization-chart">
+                          <ResponsiveContainer width="100%" height="100%">
+                            <BarChart data={pc.cost_bridge} margin={{ top: 10, right: 14, left: 0, bottom: 30 }}>
+                              <CartesianGrid stroke="#e6ebf2" strokeDasharray="3 3" />
+                              <XAxis dataKey="category" tick={{ fontSize: 10 }} interval={0} angle={-20} textAnchor="end" height={60} />
+                              <YAxis tick={{ fontSize: 12 }} />
+                              <Tooltip formatter={(val) => usd(val as number)} />
+                              <Legend wrapperStyle={{ fontSize: "12px" }} />
+                              <Bar dataKey="before" name="Antes (Referencia)" fill="#f59e0b" radius={[4, 4, 0, 0]} />
+                              <Bar dataKey="after" name="Después (Principal)" fill="#0d9488" radius={[4, 4, 0, 0]} />
+                            </BarChart>
+                          </ResponsiveContainer>
+                        </div>
+                      </article>
+                    </section>
+
+                    <section className="optimization-panel" style={{ marginTop: 14 }}>
+                      <div className="optimization-panel-heading"><div><p className="eyebrow">Auditoría comparativa principal</p><h2>Indicadores: Referencia Independiente vs. Corrida Persistida</h2></div><span>Escenario {baData.scenario}</span></div>
+                      <div className="resource-table optimization-table" style={{ marginTop: 12 }}>
+                        <table>
+                          <thead>
+                            <tr>
+                              <th scope="col">Indicador operativo / económico</th>
+                              <th scope="col">Antes (Referencia L4L/FIFO)</th>
+                              <th scope="col">Después (Corrida principal M05)</th>
+                              <th scope="col">Diferencia (Después − Antes)</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {[
+                              ["Margen efectivo modelado (M_seq)", usd(before.margin), usd(after.margin), signedUsd(pc.delta.margin_delta_usd)],
+                              ["Resultado efectivo penalizado (Z_ef = M_seq − P_N)", usd(before.effective_objective_zef), usd(after.effective_objective_zef), signedUsd(pc.delta.effective_objective_delta_usd)],
+                              ["Ingresos totales reconocidos", usd(before.total_revenue), usd(after.total_revenue), signedUsd(pc.delta.revenue_delta_usd)],
+                              ["Costo operativo total", usd(before.total_cost), usd(after.total_cost), signedUsd(pc.delta.cost_delta_usd)],
+                              ["Costo de mantenimiento (programa + reparaciones)", usd(before.maintenance_breakdown_cost), usd(after.maintenance_breakdown_cost), signedUsd(after.maintenance_breakdown_cost - before.maintenance_breakdown_cost)],
+                              ["Costo de setup / cambios de formato", usd(before.setup_cost), usd(after.setup_cost), signedUsd(after.setup_cost - before.setup_cost)],
+                              ["Cumplimiento contractual (%)", `${num(before.contract_fulfillment_pct)}%`, `${num(after.contract_fulfillment_pct)}%`, `${signedNum(after.contract_fulfillment_pct - before.contract_fulfillment_pct)} pts`],
+                              ["Faltante contractual (m)", num(before.contract_shortage_units, 0), num(after.contract_shortage_units, 0), signedNum(pc.delta.contract_shortage_delta_units, 0)],
+                              ["Demanda opcional no atendida (m)", num(before.stockout_unmet_units, 0), num(after.stockout_unmet_units, 0), signedNum(after.stockout_unmet_units - before.stockout_unmet_units, 0)],
+                              ["Variación en costo de oportunidad (demanda opcional no atendida)", usd(before.stockout_opportunity_cost), usd(after.stockout_opportunity_cost), signedUsd(pc.delta.optional_opportunity_cost_delta_usd)],
+                              ["Unidades en Overstock (> 1.5x)", num(before.overstock_units, 0), num(after.overstock_units, 0), signedNum(pc.delta.overstock_delta_units, 0)],
+                              ["Tasa de servicio opcional (%)", `${num(before.service_rate_pct)}%`, `${num(after.service_rate_pct)}%`, `${signedNum(pc.delta.service_rate_delta_pts)} pts`],
+                            ].map(([label, bVal, aVal, dVal]) => (
+                              <tr key={label}><td><strong>{label}</strong></td><td>{bVal}</td><td>{aVal}</td><td>{dVal}</td></tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </section>
+                  </>
+                );
+              })()}
+
               {baData && (
-                <>
-                  <section className="pitch-banner">
-                    <h2>Margen simulado · Antes vs. Ahora</h2>
-                    {baData.base_run_margin !== undefined && (
-                      <p>Margen de la corrida de referencia <strong>{usd(baData.base_run_margin)}</strong></p>
-                    )}
-                    <div className="pitch-cards">
-                      <article className="pitch-card is-present">
-                        <small>Antes · Práctica actual (A)</small>
-                        <strong>{usd(baData.present.margin)}</strong>
-                        <span>
-                          Costo total {usd(baData.present.total_cost)} · Servicio {num(baData.present.service_rate_pct)}%
-                          <br />Stockout {num(baData.present.stockout_unmet_units, 0)} m · Emergencias {usd(baData.present.emergency_outsourcing_cost)}
-                        </span>
-                      </article>
-                      <article className="pitch-card is-optimized">
-                        <small>Ahora · OptiFactory + SMED (D)</small>
-                        <strong>{usd(baData.optimized.margin)}</strong>
-                        <span>
-                          Costo total {usd(baData.optimized.total_cost)} · Servicio {num(baData.optimized.service_rate_pct)}%
-                          <br />Utilización pico {num(baData.optimized.max_utilization_pct)}% · {baData.optimized.active_lots} lotes
-                        </span>
-                      </article>
-                      <article className="pitch-card is-delta">
-                        <small>Diferencia de margen (D − A)</small>
-                        <strong>{baData.delta.margin_gain_usd >= 0 ? "+" : ""}{usd(baData.delta.margin_gain_usd)}</strong>
-                        <span>
-                          {baData.delta.margin_improvement_pct !== null ? `+${num(baData.delta.margin_improvement_pct)}% mejora relativa · ` : ""}
-                          Ahorro en stockout {usd(baData.delta.stockout_reduction_usd)} · {baData.delta.service_rate_gain_pts >= 0 ? "+" : ""}{num(baData.delta.service_rate_gain_pts)} pts servicio
-                        </span>
-                      </article>
-                    </div>
-                  </section>
+                <details className="optimization-panel" style={{ marginTop: 14 }}>
+                  <summary style={{ cursor: "pointer", fontWeight: 700, fontSize: 15 }}>
+                    Laboratorio auxiliar de políticas operativas (A → B → C → D · modelos agregados separados de la corrida principal)
+                  </summary>
+                  <p style={{ marginTop: 10, fontSize: 13 }}>
+                    {baData.auxiliary_laboratory_note ?? baData.delta.academic_note}
+                  </p>
+                  <div className="pitch-cards" style={{ marginTop: 12 }}>
+                    <article className="pitch-card is-present">
+                      <small>Etapa A · Heurística reactiva (con emergencias externas)</small>
+                      <strong>{usd(baData.present.margin)}</strong>
+                      <span>
+                        Costo {usd(baData.present.total_cost)} · Emergencias {usd(baData.present.emergency_outsourcing_cost)} · Servicio {num(baData.present.service_rate_pct)}%
+                      </span>
+                    </article>
+                    <article className="pitch-card is-optimized">
+                      <small>Etapa D · MILP agregado auxiliar (+ Predictivo + SMED)</small>
+                      <strong>{usd(baData.optimized.margin)}</strong>
+                      <span>
+                        Costo {usd(baData.optimized.total_cost)} · Servicio {num(baData.optimized.service_rate_pct)}% · {baData.optimized.active_lots} lotes
+                      </span>
+                    </article>
+                    <article className="pitch-card is-delta">
+                      <small>Diferencia laboratorio auxiliar (D − A)</small>
+                      <strong>{signedUsd(baData.delta.margin_gain_usd)}</strong>
+                      <span>
+                        {baData.delta.margin_improvement_pct !== null ? `${signedNum(baData.delta.margin_improvement_pct)}% variación relativa · ` : ""}
+                        {signedNum(baData.delta.service_rate_gain_pts)} pts servicio opcional
+                      </span>
+                    </article>
+                  </div>
 
                   {bridgeChartData.length > 0 && (
                     <section className="optimization-results-grid" style={{ marginTop: 14 }}>
                       <article className="optimization-panel">
-                        <div className="optimization-panel-heading"><div><p className="eyebrow">Políticas simuladas (A → B → C → D)</p><h2>Variación de margen por escenario</h2></div><span>USD</span></div>
-                        {baData.delta.academic_note && <p>{baData.delta.academic_note}</p>}
+                        <div className="optimization-panel-heading"><div><p className="eyebrow">Laboratorio auxiliar (A → B → C → D)</p><h2>Variación de margen por política</h2></div><span>USD</span></div>
                         <div className="optimization-chart">
                           <ResponsiveContainer width="100%" height="100%">
                             <BarChart data={bridgeChartData} margin={{ top: 10, right: 14, left: 0, bottom: 20 }}>
@@ -510,7 +730,7 @@ export function BeforeAfterStochasticModule({ onNavigate }: { onNavigate?: (id: 
                       </article>
 
                       <article className="optimization-panel">
-                        <div className="optimization-panel-heading"><div><p className="eyebrow">Trazabilidad paso a paso</p><h2>Tabla de evolución (4 etapas)</h2></div><span>Escenario {baData.scenario}</span></div>
+                        <div className="optimization-panel-heading"><div><p className="eyebrow">Trazabilidad auxiliar</p><h2>Tabla de evolución (4 etapas)</h2></div><span>Escenario {baData.scenario}</span></div>
                         <div className="resource-table optimization-table" style={{ marginTop: 10 }}>
                           <table>
                             <thead>
@@ -540,75 +760,7 @@ export function BeforeAfterStochasticModule({ onNavigate }: { onNavigate?: (id: 
                       </article>
                     </section>
                   )}
-
-                  <section className="optimization-results-grid" style={{ marginTop: 14 }}>
-                    <article className="optimization-panel">
-                      <div className="optimization-panel-heading"><div><p className="eyebrow">Evolución mensual (P1–P12)</p><h2>Margen mensual: Antes vs. Ahora</h2></div><span>USD</span></div>
-                      <div className="optimization-chart">
-                        <ResponsiveContainer width="100%" height="100%">
-                          <BarChart data={baData.period_comparison} margin={{ top: 10, right: 14, left: 0, bottom: 0 }}>
-                            <CartesianGrid stroke="#e6ebf2" strokeDasharray="3 3" />
-                            <XAxis dataKey="period" tickFormatter={(v) => `P${v}`} tick={{ fontSize: 12 }} />
-                            <YAxis tick={{ fontSize: 12 }} />
-                            <Tooltip formatter={(val) => usd(val as number)} labelFormatter={(l) => `Periodo ${l}`} />
-                            <Legend wrapperStyle={{ fontSize: "12px" }} />
-                            <Bar dataKey="present_margin" name="Antes (Presente)" fill="#e11d48" radius={[4, 4, 0, 0]} />
-                            <Bar dataKey="optimized_margin" name="Ahora (OptiFactory)" fill="#0f62fe" radius={[4, 4, 0, 0]} />
-                          </BarChart>
-                        </ResponsiveContainer>
-                      </div>
-                    </article>
-
-                    <article className="optimization-panel">
-                      <div className="optimization-panel-heading"><div><p className="eyebrow">Estructura de costos</p><h2>Puente de costos y pérdidas</h2></div><span>USD</span></div>
-                      <div className="optimization-chart">
-                        <ResponsiveContainer width="100%" height="100%">
-                          <BarChart data={baData.cost_bridge} margin={{ top: 10, right: 14, left: 0, bottom: 30 }}>
-                            <CartesianGrid stroke="#e6ebf2" strokeDasharray="3 3" />
-                            <XAxis dataKey="category" tick={{ fontSize: 10 }} interval={0} angle={-20} textAnchor="end" height={60} />
-                            <YAxis tick={{ fontSize: 12 }} />
-                            <Tooltip formatter={(val) => usd(val as number)} />
-                            <Legend wrapperStyle={{ fontSize: "12px" }} />
-                            <Bar dataKey="present" name="Antes" fill="#f59e0b" radius={[4, 4, 0, 0]} />
-                            <Bar dataKey="optimized" name="Ahora" fill="#0d9488" radius={[4, 4, 0, 0]} />
-                          </BarChart>
-                        </ResponsiveContainer>
-                      </div>
-                    </article>
-                  </section>
-
-                  <section className="optimization-panel">
-                    <div className="optimization-panel-heading"><div><p className="eyebrow">Auditoría comparativa completa</p><h2>Indicadores Antes vs. Ahora</h2></div><span>Escenario {baData.scenario}</span></div>
-                    <div className="resource-table optimization-table" style={{ marginTop: 12 }}>
-                      <table>
-                        <thead>
-                          <tr>
-                            <th scope="col">Indicador operativo / económico</th>
-                            <th scope="col">Antes (Presente simulado)</th>
-                            <th scope="col">Ahora (OptiFactory)</th>
-                            <th scope="col">Diferencia (Ahora − Antes)</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {[
-                            ["Margen operativo modelado", usd(baData.present.margin), usd(baData.optimized.margin), `${baData.delta.margin_gain_usd >= 0 ? "+" : ""}${usd(baData.delta.margin_gain_usd)}`],
-                            ["Ingresos totales", usd(baData.present.total_revenue), usd(baData.optimized.total_revenue), usd(baData.delta.revenue_gain_usd)],
-                            ["Costo operativo total", usd(baData.present.total_cost), usd(baData.optimized.total_cost), usd(baData.optimized.total_cost - baData.present.total_cost)],
-                            ["Costo de mantenimiento / paradas", usd(baData.present.maintenance_breakdown_cost), usd(baData.optimized.maintenance_breakdown_cost), usd(baData.optimized.maintenance_breakdown_cost - baData.present.maintenance_breakdown_cost)],
-                            ["Costo de setup / cambio de formato", usd(baData.present.setup_cost), usd(baData.optimized.setup_cost), usd(baData.optimized.setup_cost - baData.present.setup_cost)],
-                            ["Penalización / expediting de emergencia", usd(baData.present.emergency_outsourcing_cost), usd(baData.optimized.emergency_outsourcing_cost), usd(baData.optimized.emergency_outsourcing_cost - baData.present.emergency_outsourcing_cost)],
-                            ["Demanda no atendida (m)", num(baData.present.stockout_unmet_units, 0), num(baData.optimized.stockout_unmet_units, 0), num(baData.optimized.stockout_unmet_units - baData.present.stockout_unmet_units, 0)],
-                            ["Costo de oportunidad por Stockout", usd(baData.present.stockout_opportunity_cost), usd(baData.optimized.stockout_opportunity_cost), usd(baData.optimized.stockout_opportunity_cost - baData.present.stockout_opportunity_cost)],
-                            ["Unidades en Overstock (> 1.5x)", num(baData.present.overstock_units, 0), num(baData.optimized.overstock_units, 0), num(baData.optimized.overstock_units - baData.present.overstock_units, 0)],
-                            ["Tasa de servicio opcional (%)", `${num(baData.present.service_rate_pct)}%`, `${num(baData.optimized.service_rate_pct)}%`, `+${num(baData.delta.service_rate_gain_pts)} pts`],
-                          ].map(([label, pVal, oVal, dVal]) => (
-                            <tr key={label}><td><strong>{label}</strong></td><td>{pVal}</td><td>{oVal}</td><td>{dVal}</td></tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </section>
-                </>
+                </details>
               )}
             </>
           )}
@@ -657,9 +809,20 @@ export function BeforeAfterStochasticModule({ onNavigate }: { onNavigate?: (id: 
                 <article><span className="resource-metric-icon"><ShieldAlert size={19} /></span><div><small>Percentil 5 del margen (Monte Carlo)</small><strong>{usd(stochData.monte_carlo.p5)}</strong><p>Media {usd(stochData.monte_carlo.mean)} · Probabilidad de margen positivo {num(stochData.monte_carlo.prob_positive_margin_pct)} %</p></div></article>
               </section>
               <section className="optimization-panel">
-                <h2>Validación y faltantes</h2>
-                <p>El 05B carga la penalización de {usd(stochData.method.contract_shortage_penalty_usd_per_m)} por metro contractual incumplido y reconoce el ingreso de lo entregado. El 05 exige el cumplimiento total.</p>
-                <p>Monte Carlo · {num(stochData.monte_carlo.expected_contract_shortage)} m contractuales incumplidos y {num(stochData.monte_carlo.expected_optional_unmet)} m opcionales sin atender en promedio.</p>
+                <h2>Alcance metodológico, validación y faltantes</h2>
+                <p>
+                  <strong>Modelo estocástico de 2 etapas (no multietapa mensual):</strong> las decisiones de 1.ª etapa{" "}
+                  (<code>x, y, r, o</code>) son comunes para los {stochData.summary.scenario_count} escenarios (no anticipatividad);
+                  la 2.ª etapa ajusta inventario, ventas opcionales y faltante contractual (<code>I, q, u</code>) por escenario{" "}
+                  <code>s</code>. La penalización contractual <code>ψ</code> = {usd(stochData.method.contract_shortage_penalty_usd_per_m)}/m
+                  es un supuesto académico configurable (Módulo 05 exige 100 % cumplimiento contractual sin faltante).
+                </p>
+                <p>
+                  <strong>Prueba de estrés Monte Carlo:</strong> perturba demanda y disponibilidad con despacho heurístico rápido
+                  (no resuelve LP exacto ni valida fallas físicas reales): promedio de{" "}
+                  {num(stochData.monte_carlo.expected_contract_shortage)} m contractuales incumplidos y{" "}
+                  {num(stochData.monte_carlo.expected_optional_unmet)} m opcionales sin atender.
+                </p>
                 {stochData.scenarios.some(row => row.rp_shortage_units > 0) && <p role="status">El plan RP tiene incumplimientos en al menos un escenario.</p>}
                 {!stochData.method.value_comparison.consistent && <p role="status">WS ≥ RP ≥ EEV presenta una diferencia fuera de la tolerancia de {usd(stochData.method.value_comparison.tolerance_usd)}.</p>}
                 {!stochData.method.value_comparison.solves_optimal_within_tolerance && <p>EVPI y VSS se calcularon con al menos una solución sin máximo certificado.</p>}

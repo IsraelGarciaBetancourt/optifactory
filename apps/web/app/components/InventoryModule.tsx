@@ -427,7 +427,7 @@ export function InventoryModule() {
                 <h2 style={{ margin: "6px 0" }}>{analytics.forecast.evaluation_periods === 0 ? "Comparación pendiente" : `Recomendado · ${analytics.forecast.recommended_method_label}`}</h2>
                 <p style={{ margin: 0, color: "#4b5f79" }}>{analytics.forecast.recommended_rationale}</p>
                 <p style={{ margin: "8px 0 0", fontSize: 13, color: "#4b5f79" }}>
-                  Precisión histórica del pronóstico contractual del Excel (<code>Contract_Forecast</code> vs demanda escenario {data.selected_run.scenario}):{" "}
+                  Comparación entre el pronóstico contractual del Excel (<code>Contract_Forecast</code>) y la demanda del escenario {data.selected_run.scenario} (evaluación sobre ventana común de {analytics.forecast.evaluation_periods} periodos del escenario, sin validación contra historial real externo):{" "}
                   <strong>MAE {number(analytics.forecast.contract_forecast_accuracy.mae)} · MAPE {percent(analytics.forecast.contract_forecast_accuracy.mape_pct)}</strong>.
                 </p>
               </section>

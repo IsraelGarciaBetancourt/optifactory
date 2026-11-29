@@ -25,15 +25,22 @@ from app.models.optimization import OptimizationMachinePlan, OptimizationMarketS
 from app.services.datasets import get_active_dataset
 from app.services.lp_sensitivity import analyze_relaxation
 from app.services.operational_assumptions import MAINTENANCE_PROFILES
-from app.services.production_scheduling import ProductionSchedulingError, evaluate_schedules, load_scheduling_inputs, scheduling_window
+from app.services.production_scheduling import (
+    MONTH_WINDOW,
+    ProductionSchedulingError,
+    compute_engine_fingerprint,
+    evaluate_schedules,
+    load_scheduling_inputs,
+    scheduling_window,
+)
 from app.services.project_units import get_project_units
 from app.services.solver_diagnostics import OptimizationSolveError, solution_residuals
 
 
 ZERO = Decimal("0")
 OUTPUT_QUANTUM = Decimal("0.00000001")
-MAINTENANCE_MODE_DEFAULTS: dict[str, tuple[Decimal, Decimal]] = {
-    mode: (profile["downtime_pct"], profile["cost_per_machine"])
+MAINTENANCE_MODE_DEFAULTS: dict[str, tuple[Decimal, Decimal, Decimal]] = {
+    mode: (profile["downtime_pct"], profile["cost_per_machine"], profile["program_cost_per_machine"])
     for mode, profile in MAINTENANCE_PROFILES.items()
 }
 
@@ -183,6 +190,7 @@ def create_optimization_run(
             "original_filename": dataset_import.original_filename,
             "source_sha256": dataset_import.sha256,
             "plan_type": "optimized",
+            "optimization_mode": "integrated" if validate_schedule else "legacy",
             "scenario": scenario,
             "contract_code": contract_code,
             "flexibility": str(flexibility),
@@ -193,8 +201,10 @@ def create_optimization_run(
             "non_contract_demand": "optional",
             "capacity_policy": "first_period_constant_per_machine",
             "capacity_policy_note": "Capacidad regular y extraordinaria del primer periodo aplicada en todos los periodos; supuesto del proyecto.",
+            "programming_window_seconds": MONTH_WINDOW if validate_schedule else None,
             "model_options": {
                 "validate_schedule": validate_schedule,
+                "optimization_mode": "integrated" if validate_schedule else "legacy",
                 "objective_mode": objective_mode,
                 "enforce_min_lot": enforce_min_lot,
                 "min_lot_multiplier": str(min_lot_multiplier),
@@ -400,6 +410,17 @@ def _model_code_hash() -> str:
     return sha256(Path(__file__).read_bytes()).hexdigest()
 
 
+def _verify_snapshot_fingerprints(snapshot: dict[str, Any], *, solver_version: str | None = None) -> None:
+    if snapshot.get("model_code_sha256") != _model_code_hash():
+        raise OptimizationInputError("El código del modelo cambió desde que se guardó la instantánea.")
+    saved_fp = snapshot.get("engine_fingerprint")
+    if saved_fp is not None and saved_fp != compute_engine_fingerprint():
+        raise OptimizationInputError("La huella compuesta del motor (Python/TypeScript/supuestos) cambió desde que se guardó la instantánea.")
+    expected_solver = solver_version if solver_version is not None else snapshot.get("solver_version")
+    if expected_solver != highspy.Highs().version() or snapshot.get("pyomo_version") != pyomo.__version__:
+        raise OptimizationInputError("La versión de Pyomo o del solver cambió desde que se guardó la instantánea.")
+
+
 def create_contract_only_reference(db: Session, source_run_id: UUID) -> OptimizationRun:
     source = db.get(OptimizationRun, source_run_id)
     if source is None or source.status != "succeeded":
@@ -407,8 +428,7 @@ def create_contract_only_reference(db: Session, source_run_id: UUID) -> Optimiza
     snapshot = dict(source.input_snapshot or {})
     if snapshot.get("plan_type") not in ("optimized", "experiment") or not snapshot.get("model_data"):
         raise OptimizationInputError("Esta ejecución no tiene una instantánea completa; vuelve a optimizar antes de comparar.")
-    if snapshot.get("model_code_sha256") != _model_code_hash() or source.solver_version != highspy.Highs().version() or snapshot.get("pyomo_version") != pyomo.__version__:
-        raise OptimizationInputError("El código del modelo o la versión del solver cambiaron; vuelve a optimizar antes de comparar.")
+    _verify_snapshot_fingerprints(snapshot, solver_version=source.solver_version)
     for field in ("production_schedule", "production_activations", "machine_workload", "lp_sensitivity"):
         snapshot.pop(field, None)
     reference = OptimizationRun(dataset_id=source.dataset_id, scenario=source.scenario,
@@ -430,8 +450,7 @@ def create_parameter_experiment(db: Session, source_run_id: UUID, factors: dict[
     snapshot = dict(source.input_snapshot or {}) if source else {}
     if not source or source.status != "succeeded" or snapshot.get("plan_type") not in ("optimized", "experiment") or not snapshot.get("model_data"):
         raise OptimizationInputError("Selecciona una optimización completada con instantánea completa.")
-    if snapshot.get("model_code_sha256") != _model_code_hash() or source.solver_version != highspy.Highs().version() or snapshot.get("pyomo_version") != pyomo.__version__:
-        raise OptimizationInputError("El código del modelo o la versión del solver cambiaron; vuelve a optimizar antes de simular.")
+    _verify_snapshot_fingerprints(snapshot, solver_version=source.solver_version)
     encoded = snapshot["model_data"]
     digest = sha256(json.dumps(encoded, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     if digest != snapshot.get("model_data_sha256"):
@@ -497,13 +516,10 @@ def execute_optimization_run(db: Session, run_id: UUID) -> OptimizationRun:
 
     snapshot = dict(run.input_snapshot or {})
     if snapshot.get("model_data"):
-        if snapshot.get("model_code_sha256") != _model_code_hash():
-            raise OptimizationInputError("El código del modelo cambió desde que se guardó la instantánea.")
+        _verify_snapshot_fingerprints(snapshot)
         actual_hash = sha256(json.dumps(snapshot["model_data"], sort_keys=True, separators=(",", ":")).encode()).hexdigest()
         if actual_hash != snapshot.get("model_data_sha256"):
             raise OptimizationInputError("La instantánea de entrada no coincide con su huella.")
-        if snapshot.get("solver_version") != highspy.Highs().version() or snapshot.get("pyomo_version") != pyomo.__version__:
-            raise OptimizationInputError("La versión de Pyomo o del solver cambió desde que se guardó la instantánea.")
         data = _decode_model_data(snapshot["model_data"])
     else:
         data = _load_model_data(db, run)
@@ -512,7 +528,9 @@ def execute_optimization_run(db: Session, run_id: UUID) -> OptimizationRun:
                          "model_data_sha256": sha256(json.dumps(encoded, sort_keys=True, separators=(",", ":")).encode()).hexdigest(),
                          "capacity_policy": "first_period_constant_per_machine",
                          "capacity_reference_period": data["periods"][0],
-                         "model_code_sha256": _model_code_hash(), "pyomo_version": pyomo.__version__,
+                         "model_code_sha256": _model_code_hash(),
+                         "engine_fingerprint": compute_engine_fingerprint(),
+                         "pyomo_version": pyomo.__version__,
                          "solver_version": highspy.Highs().version(),
                          "solver_options": {"time_limit": 120, "mip_rel_gap": 0.000001}})
         run.input_snapshot = snapshot
@@ -531,6 +549,8 @@ def execute_optimization_run(db: Session, run_id: UUID) -> OptimizationRun:
 
     model_options = dict(snapshot.get("model_options") or {})
     validate_schedule = bool(model_options.get("validate_schedule", False))
+    optimization_mode = "integrated" if validate_schedule else "legacy"
+    snapshot["optimization_mode"] = optimization_mode
     objective_mode = str(model_options.get("objective_mode", "maximize_margin"))
     enforce_min_lot = bool(model_options.get("enforce_min_lot", True))
     min_lot_multiplier = Decimal(str(model_options.get("min_lot_multiplier", "1")))
@@ -543,12 +563,25 @@ def execute_optimization_run(db: Session, run_id: UUID) -> OptimizationRun:
     min_optional_service_pct = Decimal(str(model_options.get("min_optional_service_pct", "0")))
 
     if maintenance_mode in MAINTENANCE_MODE_DEFAULTS:
-        default_dt, default_mc = MAINTENANCE_MODE_DEFAULTS[maintenance_mode]
+        default_dt, default_legacy_mc, default_program_mc = MAINTENANCE_MODE_DEFAULTS[maintenance_mode]
         effective_downtime_pct = raw_downtime_pct if raw_downtime_pct > ZERO else default_dt
-        effective_maint_cost = raw_maint_cost if raw_maint_cost > ZERO else default_mc
+        if raw_maint_cost > ZERO:
+            effective_maint_cost = raw_maint_cost
+            maint_fixed_origin = "custom_override_per_machine"
+        elif validate_schedule:
+            effective_maint_cost = default_program_mc
+            maint_fixed_origin = (
+                "excluded_in_corrective_integrated_paid_by_events"
+                if maintenance_mode == "corrective"
+                else "scheduled_program_per_machine"
+            )
+        else:
+            effective_maint_cost = default_legacy_mc
+            maint_fixed_origin = "legacy_aggregate_estimate_per_machine"
     else:
         effective_downtime_pct = raw_downtime_pct
         effective_maint_cost = raw_maint_cost
+        maint_fixed_origin = "custom_override_per_machine" if raw_maint_cost > ZERO else "none"
 
     if effective_downtime_pct > ZERO and not validate_schedule:
         capacity_factor = Decimal("1") - (effective_downtime_pct / Decimal("100"))
@@ -674,9 +707,15 @@ def execute_optimization_run(db: Session, run_id: UUID) -> OptimizationRun:
     failed_periods = set()
     best_schedule = None
     best_score = float("-inf")
+    selected_attempt_index = 0
+    selected_load_factor = 1.0
+    selected_candidate_status: str | None = None
+    total_attempts_run = 0
     extra_attempt_after_success = False
+    window = float(MONTH_WINDOW)
     if validate_schedule:
         window = scheduling_window(maintenance_mode, float(effective_downtime_pct))
+        snapshot["programming_window_seconds"] = window
         load_limits = {key: min(window, _float(sum(capacity))) for key, capacity in effective_capacities.items()}
         model.window_load = Constraint(model.M, model.T, rule=lambda model_, machine, period:
             model_.regular_used[machine, period] + model_.overtime_used[machine, period] <= load_limits[(machine, period)])
@@ -690,6 +729,7 @@ def execute_optimization_run(db: Session, run_id: UUID) -> OptimizationRun:
         model.schedule_capacity = ConstraintList()
 
     for attempt, factor in enumerate(attempts):
+        total_attempts_run = attempt + 1
         if attempt:
             run.phase = "resolving_schedule"
             db.commit()
@@ -713,6 +753,7 @@ def execute_optimization_run(db: Session, run_id: UUID) -> OptimizationRun:
             code = "MODEL_INFEASIBLE" if termination == TerminationCondition.infeasible else "SOLVER_NOT_OPTIMAL"
             raise OptimizationSolveError(f"HiGHS terminó con estado {termination}.", code=code)
         if not validate_schedule:
+            selected_candidate_status = str(termination)
             break
         if not attempt:
             bound = results.problem.upper_bound
@@ -739,6 +780,9 @@ def execute_optimization_run(db: Session, run_id: UUID) -> OptimizationRun:
                  + value(setup_cost_expression) - sum(month["cost"] for month in schedules))
         if score > best_score:
             best_score = score
+            selected_attempt_index = attempt
+            selected_load_factor = factor
+            selected_candidate_status = str(termination)
             best_schedule = (schedules, [(variable, value(variable)) for variable in model.component_data_objects(Var, active=True)])
         if extra_attempt_after_success or (upper_bound is not None and upper_bound - best_score <= 0.005):
             break
@@ -768,6 +812,13 @@ def execute_optimization_run(db: Session, run_id: UUID) -> OptimizationRun:
     max_violation = max(residuals.values(), default=0.0)
     if max_violation > 0.001 or max(normalized_residuals.values(), default=0.0) > 1:
         raise OptimizationSolveError(f"La solución incumple una restricción: residuo máximo {max_violation}.", code="INVALID_SOLUTION")
+
+    # Capture the exact aggregated MILP values of the selected candidate before building effective DES totals.
+    agg_regular_machine_cost = _decimal(value(regular_machine_cost_expression))
+    agg_overtime_machine_cost = _decimal(value(overtime_machine_cost_expression))
+    agg_machine_cost = agg_regular_machine_cost + agg_overtime_machine_cost
+    agg_setup_cost = _decimal(value(setup_cost_expression))
+    agg_objective_za = _decimal(value(model.objective))
 
     db.execute(delete(OptimizationMarketSale).where(OptimizationMarketSale.run_id == run.id))
     db.execute(delete(OptimizationMachinePlan).where(OptimizationMachinePlan.run_id == run.id))
@@ -884,11 +935,15 @@ def execute_optimization_run(db: Session, run_id: UUID) -> OptimizationRun:
         if (setup_cost_per_lot > ZERO or changeover_time_per_lot > ZERO)
         else sum(1 for row in product_plan_rows if row.production > ZERO)
     )
+    fixed_maint_dec = _decimal(fixed_maintenance_cost)
+    repair_cost_dec = ZERO
+    maintenance_events_count = 0
     total_setup_cost = _decimal(Decimal(raw_active_lots) * setup_cost_per_lot)
-    total_maintenance_cost = _decimal(fixed_maintenance_cost)
     if validate_schedule:
         total_setup_cost = _decimal(sum(month["setupCost"] for month in schedules))
-        total_maintenance_cost += _decimal(sum(month["repairCost"] for month in schedules))
+        repair_cost_dec = _decimal(sum(month["repairCost"] for month in schedules))
+        maintenance_events_count = int(sum(int(month.get("breakdowns", 0)) for month in schedules))
+    total_maintenance_cost = _decimal(fixed_maint_dec + repair_cost_dec)
     total_stockout_penalty_cost = _decimal(
         sum((row.available_demand - row.accepted_sales) * stockout_penalty for row in market_sale_rows)
     )
@@ -914,6 +969,18 @@ def execute_optimization_run(db: Session, run_id: UUID) -> OptimizationRun:
 
     total_contract_revenue = sum(contract_revenue.values(), ZERO)
     total_revenue = total_contract_revenue + total_optional_revenue
+    agg_total_cost = (
+        total_product_cost
+        + agg_machine_cost
+        + total_holding_cost
+        + agg_setup_cost
+        + fixed_maint_dec
+    )
+    aggregate_margin_ma = _decimal(total_revenue - agg_total_cost)
+    aggregate_objective_za = _decimal(aggregate_margin_ma - total_stockout_penalty_cost)
+    if abs(aggregate_objective_za - agg_objective_za) > Decimal("0.01"):
+        aggregate_objective_za = agg_objective_za
+
     total_cost = (
         total_product_cost
         + total_regular_machine_cost
@@ -923,16 +990,24 @@ def execute_optimization_run(db: Session, run_id: UUID) -> OptimizationRun:
         + total_maintenance_cost
     )
     modeled_margin = total_revenue - total_cost
+    effective_objective_zef = _decimal(modeled_margin - total_stockout_penalty_cost)
+    seq_machine_cost = total_regular_machine_cost + total_overtime_machine_cost
+    machine_cost_delta = _decimal(seq_machine_cost - agg_machine_cost)
+    setup_cost_delta = _decimal(total_setup_cost - agg_setup_cost)
+    za_minus_zef = _decimal(aggregate_objective_za - effective_objective_zef)
+    bridge_residual = _decimal(za_minus_zef - (machine_cost_delta + setup_cost_delta + repair_cost_dec))
     service_rate = total_optional_sales / total_optional_demand * Decimal("100") if total_optional_demand else ZERO
 
     run.status = "succeeded"
     run.phase = "completed"
     run.solver_version = highspy.Highs().version()
-    run.solver_status = str(termination)
-    run.objective_value = _decimal(modeled_margin - total_stockout_penalty_cost if validate_schedule else value(model.objective))
+    run.solver_status = str(selected_candidate_status or termination)
+    run.objective_value = effective_objective_zef if validate_schedule else agg_objective_za
     run.result_summary = {
         "currency": "USD",
         "plan_type": snapshot.get("plan_type", "optimized"),
+        "optimization_mode": optimization_mode,
+        "engine_fingerprint": snapshot.get("engine_fingerprint"),
         "reference_for_run_id": snapshot.get("reference_for_run_id"),
         "experiment_source_run_id": snapshot.get("experiment_source_run_id"),
         "max_constraint_violation": max_violation,
@@ -946,6 +1021,11 @@ def execute_optimization_run(db: Session, run_id: UUID) -> OptimizationRun:
         "overtime_machine_cost": _float(_decimal(total_overtime_machine_cost)),
         "holding_cost": _float(_decimal(total_holding_cost)),
         "modeled_margin": _float(_decimal(modeled_margin)),
+        "aggregate_margin_ma": _float(aggregate_margin_ma),
+        "aggregate_objective_za": _float(aggregate_objective_za),
+        "effective_margin_mseq": _float(_decimal(modeled_margin)),
+        "effective_objective_zef": float(run.objective_value),
+        "optional_penalty_pn": _float(total_stockout_penalty_cost),
         "total_production": _float(_decimal(total_production)),
         "contract_demand_fulfilled": _float(_decimal(total_contract_demand)),
         "non_contract_demand_available": _float(_decimal(total_optional_demand)),
@@ -960,6 +1040,47 @@ def execute_optimization_run(db: Session, run_id: UUID) -> OptimizationRun:
         "active_lots_count": active_lots_count,
         "setup_cost": _float(total_setup_cost),
         "maintenance_cost": _float(total_maintenance_cost),
+        "maintenance_fixed_cost": _float(fixed_maint_dec),
+        "maintenance_repair_cost": _float(repair_cost_dec),
+        "maintenance_events_count": maintenance_events_count,
+        "maintenance_policy_ledger": {
+            "mode": maintenance_mode,
+            "fixed_cost_origin": maint_fixed_origin,
+            "fixed_cost_per_machine_applied": _float(_decimal(effective_maint_cost)),
+            "fixed_cost_total_usd": _float(fixed_maint_dec),
+            "repair_events_simulated": maintenance_events_count,
+            "repair_cost_total_usd": _float(repair_cost_dec),
+            "total_maintenance_cost_usd": _float(total_maintenance_cost),
+            "exclusion_note": (
+                "En modo integrado correctivo no se cobra programa preventivo fijo por máquina (0 USD); "
+                "solo se contabilizan las reparaciones por falla simuladas en la secuencia, evitando doble cobro."
+                if (validate_schedule and maintenance_mode == "corrective" and raw_maint_cost == ZERO)
+                else (
+                    "Modo integrado con programa fijo del horizonte más reparaciones residuales por evento simulado."
+                    if validate_schedule and maintenance_mode in ("preventive", "predictive")
+                    else "Modo agregado legacy sin simulación de eventos discretos de reparación."
+                )
+            ),
+        },
+        "economic_bridge": {
+            "candidate_attempt": selected_attempt_index + 1,
+            "candidate_load_factor": selected_load_factor,
+            "aggregate_margin_ma": _float(aggregate_margin_ma),
+            "aggregate_objective_za": _float(aggregate_objective_za),
+            "effective_margin_mseq": _float(_decimal(modeled_margin)),
+            "effective_objective_zef": float(run.objective_value),
+            "optional_penalty_pn": _float(total_stockout_penalty_cost),
+            "za_minus_zef": _float(za_minus_zef),
+            "machine_cost_aggregate": _float(agg_machine_cost),
+            "machine_cost_sequence": _float(_decimal(seq_machine_cost)),
+            "machine_cost_delta": _float(machine_cost_delta),
+            "setup_cost_aggregate": _float(agg_setup_cost),
+            "setup_cost_sequence": _float(total_setup_cost),
+            "setup_cost_delta": _float(setup_cost_delta),
+            "maintenance_fixed_cost": _float(fixed_maint_dec),
+            "repair_cost_sequence": _float(repair_cost_dec),
+            "bridge_residual": _float(bridge_residual),
+        },
         "stockout_penalty_cost": _float(total_stockout_penalty_cost),
         "unmet_optional_demand": _float(_decimal(unmet_optional_demand)),
         "stockout_revenue_loss": _float(_decimal(stockout_revenue_loss)),
@@ -978,18 +1099,56 @@ def execute_optimization_run(db: Session, run_id: UUID) -> OptimizationRun:
         snapshot["lp_sensitivity"] = {"error": str(error)}
     run.input_snapshot = snapshot
     if validate_schedule:
-        difference = upper_bound - float(run.objective_value) if upper_bound is not None else None
+        valid_relaxation = all(inc >= ZERO for _, inc in machine_costs.values())
+        difference = (upper_bound - float(run.objective_value)) if (upper_bound is not None and valid_relaxation) else None
         gap = max(0.0, difference) if difference is not None and difference >= -0.005 else None
         certified = gap is not None and gap <= 0.005
         run.solver_status = "schedule_optimal" if certified else "schedule_feasible"
-        run.result_summary = {**run.result_summary,
-                              "schedule_optimality_proven": certified,
-                              "schedule_upper_bound": upper_bound,
-                              "schedule_gap_usd": gap,
-                              "schedule_attempts": attempt + 1}
+        sched_inputs = snapshot.get("scheduling_inputs") or {}
+        certificate_reason = (
+            "Óptimo certificado para el modelo académico definido: la secuencia verificada alcanza la cota superior base (sin cortes exploratorios) dentro de la tolerancia de 0.005 USD."
+            if certified
+            else (
+                f"Secuencia factible obtenida mediante búsqueda acotada (intento seleccionado #{selected_attempt_index + 1} de {total_attempts_run}, brecha frente a cota base: {gap:.4f} USD). No demuestra optimalidad global fuera del espacio explorado."
+                if gap is not None
+                else "Secuencia factible verificada dentro de la ventana de programación; sin cota superior certificable disponible."
+            )
+        )
+        run.result_summary = {
+            **run.result_summary,
+            "schedule_optimality_proven": certified,
+            "schedule_upper_bound": upper_bound,
+            "schedule_gap_usd": gap,
+            "schedule_attempts": total_attempts_run,
+            "selected_attempt": selected_attempt_index + 1,
+            "selected_load_factor": selected_load_factor,
+            "schedule_certificate": {
+                "status": run.solver_status,
+                "optimality_certified_for_model": certified,
+                "base_upper_bound": upper_bound,
+                "effective_objective_zef": float(run.objective_value),
+                "aggregate_candidate_objective_za": _float(aggregate_objective_za),
+                "gap_usd": gap,
+                "tolerance_usd": 0.005,
+                "selected_attempt": selected_attempt_index + 1,
+                "total_attempts_evaluated": total_attempts_run,
+                "selected_load_factor": selected_load_factor,
+                "candidate_solver_status": selected_candidate_status,
+                "programming_window_seconds": window,
+                "search_method": "permutations_le4_or_rotations_x_batch_factors_x_campaign_or_distributed",
+                "search_limits": {
+                    "max_lots": sched_inputs.get("maxLots", 40),
+                    "batch_factors": [1, 0.5, 2, 4],
+                    "exploratory_load_factors": list(attempts),
+                },
+                "status_reason": certificate_reason,
+            },
+        }
         run.input_snapshot = {**snapshot, "production_schedule": [
             {"period": month["period"], "horizon": month["horizon"], "completion": month["completion"],
-             "config": month["config"], "setup_cost": month["setupCost"]}
+             "config": month["config"], "setup_cost": month["setupCost"],
+             "repair_cost": month.get("repairCost", 0), "breakdowns": month.get("breakdowns", 0),
+             "changeovers": month.get("changeovers", 0)}
             for month in schedules
         ]}
     run.finished_at = datetime.now(timezone.utc)

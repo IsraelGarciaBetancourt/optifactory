@@ -247,7 +247,7 @@ export function ProductionOptimizationModule({ onNavigate }: { onNavigate?: (id:
         <div className="module-hero-copy">
           <p className="eyebrow">Módulo 05</p>
           <div className="module-title-row"><span><Sparkles size={23} /></span><h1>Optimización de producción</h1></div>
-          <p>Calcula cuánto producir para cumplir el 100 % de contratos y maximizar margen operativo bajo restricciones reales de planta.</p>
+          <p>Calcula cuánto producir para cumplir el 100 % de contratos y maximizar el margen operativo modelado bajo restricciones de capacidad, lotes e inventario.</p>
         </div>
         <span className="module-status available"><span className="connection-dot" />Operativo · Maximizar margen</span>
       </section>

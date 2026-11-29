@@ -6,6 +6,7 @@ export const MAINTENANCE_PROFILES = {
   corrective: {
     downtime_pct: 12,
     cost_per_machine: 680,
+    program_cost_per_machine: 0,
     repair_cost_per_failure: 680,
     mtbf_fraction: 0.25,
     label: "Correctivo (sin mantenimiento planificado)",
@@ -13,6 +14,7 @@ export const MAINTENANCE_PROFILES = {
   preventive: {
     downtime_pct: 3.5,
     cost_per_machine: 320,
+    program_cost_per_machine: 320,
     repair_cost_per_failure: 400,
     mtbf_fraction: 0.6,
     label: "Preventivo programado",
@@ -20,6 +22,7 @@ export const MAINTENANCE_PROFILES = {
   predictive: {
     downtime_pct: 1.5,
     cost_per_machine: 440,
+    program_cost_per_machine: 440,
     repair_cost_per_failure: 220,
     mtbf_fraction: 1.0,
     label: "Predictivo (CBM)",

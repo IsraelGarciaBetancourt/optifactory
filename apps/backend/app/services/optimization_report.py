@@ -56,7 +56,7 @@ def build_optimization_workbook(run: OptimizationRun) -> bytes:
         ("fuente_del_caso_de_referencia", "https://data.mendeley.com/datasets/ggfv832bgs/1"),
     ]:
         summary.append([_safe(key), _safe(val)])
-    for key, val in sorted(run.result_summary.items()):
+    for key, val in _flatten(run.result_summary):
         summary.append([_safe(key), _safe(val)])
     if "objective_value" not in run.result_summary:
         summary.append(["objective_value", _safe(run.objective_value)])
@@ -75,11 +75,25 @@ def build_optimization_workbook(run: OptimizationRun) -> bytes:
     inputs.append(["Parametro", "Valor"])
     for key, val in _flatten(snapshot):
         inputs.append([_safe(key), _safe(val)])
+    bridge = (run.result_summary or {}).get("economic_bridge")
+    if isinstance(bridge, dict):
+        bridge_sheet = workbook.create_sheet("Puente economico")
+        bridge_sheet.append(["Concepto", "Valor"])
+        for key, val in _flatten(bridge):
+            bridge_sheet.append([_safe(key), _safe(val)])
     if snapshot.get("production_schedule"):
         schedule = workbook.create_sheet("Validacion 3D")
-        schedule.append(["Periodo", "Duración en horas", "Ventana en horas"])
+        schedule.append(["Periodo", "Duración en horas", "Ventana en horas", "Cambios", "Fallas", "Costo setup (USD)", "Costo reparación (USD)"])
         for month in snapshot["production_schedule"]:
-            schedule.append([month["period"], month["completion"] / 3600, month["horizon"] / 3600])
+            schedule.append([
+                month["period"],
+                month["completion"] / 3600,
+                month["horizon"] / 3600,
+                month.get("changeovers", 0),
+                month.get("breakdowns", 0),
+                month.get("setup_cost", 0),
+                month.get("repair_cost", 0),
+            ])
     lp = snapshot.get("lp_sensitivity") or {}
     if lp.get("solver"):
         for title, rows, fields in [
@@ -136,27 +150,45 @@ def build_optimization_pdf(run: OptimizationRun) -> bytes:
     paragraph("Caso académico: los resultados son simulaciones, no resultados históricos. Las unidades son supuestos y no convierten los datos de origen.")
     paragraph("Fuente del caso de referencia: https://data.mendeley.com/datasets/ggfv832bgs/1 · CC BY 4.0")
     snapshot = run.input_snapshot or {}
-    paragraph(f"Unidades de la corrida: {_run_units(run)}")
+    opt_mode = (run.result_summary or {}).get("optimization_mode") or snapshot.get("optimization_mode", "no registrado")
+    paragraph(f"Modo de optimización: {opt_mode} · Unidades de la corrida: {_run_units(run)}")
     paragraph(f"Tipo de plan: {snapshot.get('plan_type', 'no registrado')} · Corrida de origen: {snapshot.get('experiment_source_run_id', snapshot.get('reference_for_run_id', 'no aplica'))}")
     paragraph(f"Archivo: {snapshot.get('original_filename', 'no registrado')} · SHA-256: {snapshot.get('source_sha256', 'no registrado')}")
-    paragraph(f"Huella de coeficientes: {snapshot.get('model_data_sha256', 'no disponible')} · Pyomo: {snapshot.get('pyomo_version', 'no registrado')}")
+    paragraph(f"Huella de coeficientes: {snapshot.get('model_data_sha256', 'no disponible')} · Huella motor: {snapshot.get('engine_fingerprint', 'no registrada')} · Pyomo: {snapshot.get('pyomo_version', 'no registrado')}")
     paragraph(f"Política de capacidad: {snapshot.get('capacity_policy', 'no registrada; puede corresponder al modelo anterior')} · Período de referencia: {snapshot.get('capacity_reference_period', 'no registrado')}")
     if snapshot.get("experiment_factors"):
         paragraph("Factores de simulación (1 = 100 %): " + ", ".join(f"{key}: {val}" for key, val in snapshot["experiment_factors"].items()))
     if not snapshot.get("model_data"):
         paragraph("Esta ejecución antigua no conserva una instantánea completa de coeficientes.")
-    paragraph("Resumen económico y validación", "Heading2")
-    fields = [("Margen modelado", "modeled_margin"), ("Penalización opcional", "stockout_penalty_cost"),
-              ("Ingresos", "total_revenue"), ("Costo total", "total_cost"),
-              ("Ingreso contractual", "contract_revenue"), ("Ingreso opcional", "non_contract_revenue"),
-              ("Costo de producto", "product_cost"), ("Costo regular", "regular_machine_cost"),
-              ("Costo extraordinario", "overtime_machine_cost"), ("Costo de inventario", "holding_cost"),
-              ("Costo de cambios", "setup_cost"), ("Costo de mantenimiento y reparaciones", "maintenance_cost"),
-              ("Producción", "total_production"), ("Contrato satisfecho", "contract_demand_fulfilled"),
-              ("Ventas opcionales", "non_contract_sales_accepted"), ("Utilización máxima (%)", "max_machine_utilization_pct"),
-              ("Residuo máximo", "max_constraint_violation"), ("Tolerancia", "validation_tolerance")]
+    paragraph("Resumen económico y puente ZA -> Zef", "Heading2")
+    fields = [
+        ("Modo de ejecución", "optimization_mode"),
+        ("Margen agregado antes de penalización (M_A)", "aggregate_margin_ma"),
+        ("Objetivo del MILP agregado (Z_A)", "aggregate_objective_za"),
+        ("Margen efectivo modelado de secuencia (M_seq)", "modeled_margin"),
+        ("Penalización opcional (P_N)", "stockout_penalty_cost"),
+        ("Resultado efectivo modelado después de penalización (Z_ef)", "effective_objective_zef"),
+        ("Ingresos totales", "total_revenue"),
+        ("Costo total efectivo", "total_cost"),
+        ("Ingreso contractual", "contract_revenue"),
+        ("Ingreso opcional", "non_contract_revenue"),
+        ("Costo de producto", "product_cost"),
+        ("Costo de máquina regular", "regular_machine_cost"),
+        ("Costo de máquina extraordinario", "overtime_machine_cost"),
+        ("Costo de inventario", "holding_cost"),
+        ("Costo de setup / cambios", "setup_cost"),
+        ("Mantenimiento fijo del horizonte", "maintenance_fixed_cost"),
+        ("Reparaciones por eventos en secuencia", "maintenance_repair_cost"),
+        ("Costo total de mantenimiento y reparaciones", "maintenance_cost"),
+        ("Producción total (m)", "total_production"),
+        ("Contrato satisfecho (m)", "contract_demand_fulfilled"),
+        ("Ventas opcionales (m)", "non_contract_sales_accepted"),
+        ("Utilización máxima (%)", "max_machine_utilization_pct"),
+        ("Residuo máximo", "max_constraint_violation"),
+        ("Tolerancia", "validation_tolerance"),
+    ]
     economics = [[label, run.result_summary.get(key, "no disponible")] for label, key in fields]
-    economics.insert(2, ["Valor objetivo (margen menos penalización)", run.objective_value])
+    economics.insert(6, ["Valor objetivo persistido (run.objective_value)", run.objective_value])
     table(["Indicador", "Valor"], economics)
     if snapshot.get("production_schedule"):
         paragraph("Secuencia validada por el motor 3D", "Heading2")

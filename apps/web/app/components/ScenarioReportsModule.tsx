@@ -119,6 +119,29 @@ export function ScenarioReportsModule({ mode }: { mode: "scenarios" | "reports" 
       <label>Máquina para cambios de capacidad<select value={scopeMachine} onChange={(e) => setScopeMachine(e.target.value)}><option value="">Todas las máquinas</option>{[...new Set(source.machine_plans.map((row) => row.machine_code))].map((code) => <option key={code}>{code}</option>)}</select></label>
       <label>Periodo para cambios de capacidad<select value={scopePeriod} onChange={(e) => setScopePeriod(e.target.value)}><option value="">Todos los periodos</option>{[...new Set(source.machine_plans.map((row) => row.period))].map((period) => <option value={period} key={period}>Mes {period}</option>)}</select></label>{(Object.entries(labels) as [FactorKey, string][]).map(([key, label]) => <label key={key}>{label} (%)<input type="number" min="0" max="300" step="1" value={factors[key]} onChange={(e) => setFactors({ ...factors, [key]: e.target.value })} /></label>)}</div><button type="button" className="optimization-run-button" disabled={!canEdit || busy || Boolean(experiment && ["queued", "running"].includes(experiment.status))} onClick={simulate}>Calcular plan con estos cambios</button></details>}
     {mode === "scenarios" && source && experiment && experiment.input_snapshot.experiment_source_run_id === source.id && <section className="optimization-panel"><h2>Comparación de resultados</h2><p>{["queued", "running"].includes(experiment.status) ? "Calculando el nuevo escenario…" : experiment.status === "succeeded" ? "Compara el plan original con las nuevas condiciones." : "No se pudo completar la simulación."}</p>{experiment.status === "failed" && <p role="alert">{experiment.error_message ?? "El solver no encontró una solución."}</p>}{experiment.status === "succeeded" && <><div className="resource-table optimization-table"><table><thead><tr><th scope="col">Indicador</th><th scope="col">Plan original</th><th scope="col">Simulación</th></tr></thead><tbody>{[["Margen modelado", "modeled_margin"], ["Penalización opcional", "stockout_penalty_cost"], ["Objetivo penalizado", "objective_value"], ["Producción", "total_production"], ["Ventas opcionales", "non_contract_sales_accepted"], ["Utilización máxima (%)", "max_machine_utilization_pct"]].map(([label, key]) => <tr key={key}><td>{label}</td><td>{key === "objective_value" ? usd(source.objective_value) : ["modeled_margin", "stockout_penalty_cost"].includes(key) ? usd(source.result_summary[key]) : format(source.result_summary[key])}</td><td>{key === "objective_value" ? usd(experiment.objective_value) : ["modeled_margin", "stockout_penalty_cost"].includes(key) ? usd(experiment.result_summary[key]) : format(experiment.result_summary[key])}</td></tr>)}</tbody></table></div><p>La diferencia refleja condiciones distintas; no representa una mejora histórica. Residuo máximo: {experiment.result_summary.max_constraint_violation}.</p><button type="button" className="optimization-run-button" onClick={() => download(experiment.id)}>Descargar comparación en Excel</button></>}</section>}
-    {mode === "reports" && source && <section className="optimization-panel"><h2>Reportes Excel y PDF</h2><p>Usa Excel para analizar las cifras y PDF para compartir el plan. Ambos incluyen resultados por producto, máquina y mercado, junto con sus condiciones de cálculo. Algunos planes antiguos pueden tener menos detalle.</p><button type="button" className="optimization-run-button" onClick={() => download(source.id)}>Descargar Excel</button><button type="button" className="optimization-run-button" onClick={() => download(source.id, "pdf")}>Descargar PDF</button></section>}
+    {mode === "reports" && source && (
+      <>
+        <section className="optimization-panel">
+          <h2>Conclusiones, supuestos y limitaciones de la corrida</h2>
+          <p>
+            <strong>Corrida:</strong> <code>{source.id}</code> · <strong>Modo:</strong>{" "}
+            {String(source.result_summary.optimization_mode ?? "legacy")} · <strong>Estado solver:</strong>{" "}
+            <code>{source.solver_status ?? "—"}</code>
+            {source.result_summary.engine_fingerprint && <> · <strong>Huella:</strong> <code>{String(source.result_summary.engine_fingerprint).slice(0, 20)}…</code></>}
+          </p>
+          <ul style={{ margin: "8px 0 0 18px", lineHeight: 1.55, fontSize: 13.5 }}>
+            <li><strong>Decisión y cumplimiento:</strong> se planificaron {format(source.result_summary.total_production)} m cubriendo el 100 % de la demanda contractual del escenario {source.scenario} ({source.contract_code}) y atendiendo {format(source.result_summary.non_contract_sales_accepted)} m opcionales ({format(source.result_summary.non_contract_service_rate_pct)} % de servicio).</li>
+            <li><strong>Puente económico:</strong> objetivo agregado MILP Z_A = {usd(source.result_summary.aggregate_objective_za ?? source.objective_value)} · margen efectivo validado M_seq = {usd(source.result_summary.effective_margin_mseq ?? source.result_summary.modeled_margin)} · resultado efectivo penalizado Z_ef = {usd(source.objective_value)}.</li>
+            <li><strong>Supuestos y límites:</strong> las cifras representan resultados modelados bajo los parámetros del archivo activo ({overview?.dataset.original_filename ?? "dataset"}) y supuestos académicos declarados (ventana mensual de 210 h, costo unitario agregado c_p, política de mantenimiento configurada); no constituyen utilidades históricas auditadas.</li>
+          </ul>
+        </section>
+        <section className="optimization-panel">
+          <h2>Reportes Excel y PDF</h2>
+          <p>Usa Excel para analizar las cifras (incluyendo puente económico y validación 3D) y PDF para compartir el resumen ejecutivo. Ambos reflejan exactamente los valores persistidos de la corrida.</p>
+          <button type="button" className="optimization-run-button" onClick={() => download(source.id)}>Descargar Excel</button>{" "}
+          <button type="button" className="optimization-run-button" onClick={() => download(source.id, "pdf")}>Descargar PDF</button>
+        </section>
+      </>
+    )}
   </div>;
 }

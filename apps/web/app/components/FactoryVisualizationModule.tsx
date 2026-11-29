@@ -7,9 +7,13 @@ import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from 
 import { Box, Pause, Play, RotateCcw, Scale, Square } from "lucide-react";
 import { authenticatedFetch } from "../lib/api";
 import {
+  compareIntegralPlansSimulation,
+  compareIsolatedPolicySimulation,
   comparePresentVsOptimizedSimulation,
   computeSimulationKpis,
   FactorySimulation,
+  type IntegralPlanComparisonReport,
+  type IsolatedPolicyComparisonReport,
   type PlanScheduleValidation,
   type PresentVsOptimizedSimulationReport,
   type SimulationConfig,
@@ -17,7 +21,7 @@ import {
   type SimulationSnapshot,
   type TransferEvent,
 } from "../lib/factory-simulation";
-import { CHANGEOVER_TIME_IMPROVED, CHANGEOVER_TIME_PRESENT } from "../lib/operational-assumptions";
+import { CHANGEOVER_TIME_IMPROVED, CHANGEOVER_TIME_PRESENT, SETUP_COST_PER_LOT } from "../lib/operational-assumptions";
 import { formatHours, secondsPerHour } from "../lib/project-units";
 import type { ProductionResourcesOverview } from "../lib/production-resources-types";
 import type { OptimizationRunDetail, ProductionOptimizationOverview } from "../lib/production-optimization-types";
@@ -46,12 +50,53 @@ class SceneErrorBoundary extends Component<{ children: ReactNode; onRetry: () =>
 }
 
 type SimMode = "optimized" | "present";
+type ComparisonKind = "integral" | "isolated";
+
+type MonthlyCommercialSummary = {
+  period: number;
+  total_production: number;
+  contract_demand: number;
+  contract_delivered: number;
+  contract_shortage: number;
+  optional_sales: number;
+  ending_inventory: number;
+  period_revenue: number;
+  period_cost: number;
+  period_margin: number;
+  schedule?: {
+    horizon: number;
+    completion: number;
+    completed_within_horizon?: boolean;
+    finished_within_horizon?: number;
+    overrun_seconds?: number;
+    config: SimulationConfig | null;
+    setup_cost: number;
+    repair_cost?: number;
+    breakdowns?: number;
+    changeovers?: number;
+  } | null;
+};
+
+type PrincipalMonthlyPair = {
+  beforeByPeriod: Record<number, MonthlyCommercialSummary>;
+  afterByPeriod: Record<number, MonthlyCommercialSummary>;
+  comparabilityNote: string;
+};
+
+const signedFmt = (v: number) => `${v >= 0 ? "+" : ""}${format(v)}`;
+const signedUsdFmt = (v: number) => `${v >= 0 ? "+" : ""}${usd(v)}`;
+const policyModeLabel = (mode?: string) =>
+  mode === "corrective" ? "Correctivo" : mode === "preventive" ? "Preventivo" : mode === "predictive" ? "Predictivo" : "Sin mantenimiento";
 
 export function FactoryVisualizationModule() {
   const [resources, setResources] = useState<ProductionResourcesOverview | null>(null);
   const [overview, setOverview] = useState<ProductionOptimizationOverview | null>(null);
   const [runId, setRunId] = useState("");
   const [run, setRun] = useState<OptimizationRunDetail | null>(null);
+  const [principalMonthly, setPrincipalMonthly] = useState<PrincipalMonthlyPair | null>(null);
+  const [comparisonKind, setComparisonKind] = useState<ComparisonKind>("integral");
+  const [integralReport, setIntegralReport] = useState<IntegralPlanComparisonReport | null>(null);
+  const [isolatedReport, setIsolatedReport] = useState<IsolatedPolicyComparisonReport | null>(null);
   const [product, setProduct] = useState("");
   const [period, setPeriod] = useState(0);
   const [machine, setMachine] = useState("");
@@ -73,10 +118,22 @@ export function FactoryVisualizationModule() {
   const [playing, setPlaying] = useState(false);
   const [playbackDuration, setPlaybackDuration] = useState(60);
   const [validation, setValidation] = useState<PlanScheduleValidation | null>(null);
-  const simulatedDuration = (simMode === "present" ? comparison?.present.makespan : comparison?.optimized.makespan) ?? 0;
+  const activeBeforeMakespan =
+    comparisonKind === "integral" && integralReport
+      ? integralReport.before.makespan
+      : comparisonKind === "isolated" && isolatedReport
+        ? isolatedReport.baseline.metrics.makespan
+        : comparison?.present.makespan ?? 0;
+  const activeAfterMakespan =
+    comparisonKind === "integral" && integralReport
+      ? integralReport.after.makespan
+      : comparisonKind === "isolated" && isolatedReport
+        ? isolatedReport.alternative.metrics.makespan
+        : comparison?.optimized.makespan ?? 0;
+  const simulatedDuration = simMode === "present" ? activeBeforeMakespan : activeAfterMakespan;
   const overrun = validation ? Math.max(0, simulatedDuration - validation.horizon) : 0;
-  const durationDifference = comparison ? comparison.optimized.makespan - comparison.present.makespan : 0;
-  const durationDifferencePct = comparison?.present.makespan ? durationDifference / comparison.present.makespan * 100 : 0;
+  const durationDifference = activeAfterMakespan - activeBeforeMakespan;
+  const durationDifferencePct = activeBeforeMakespan ? durationDifference / activeBeforeMakespan * 100 : 0;
 
   useEffect(() => {
     let alive = true;
@@ -101,13 +158,26 @@ export function FactoryVisualizationModule() {
 
   useEffect(() => {
     let alive = true;
-    setRun(null); setRunError("");
+    setRun(null); setRunError(""); setPrincipalMonthly(null);
     if (runId) {
-      authenticatedFetch(`${api}/production-optimization/runs/${runId}`, { cache: "no-store" })
-        .then(async (response) => { if (!response.ok) throw new Error("No se pudo consultar la ejecución seleccionada."); return response.json() as Promise<OptimizationRunDetail>; })
-        .then((data) => {
+      Promise.all([
+        authenticatedFetch(`${api}/production-optimization/runs/${runId}`, { cache: "no-store" })
+          .then(async (response) => { if (!response.ok) throw new Error("No se pudo consultar la ejecución seleccionada."); return response.json() as Promise<OptimizationRunDetail>; }),
+        authenticatedFetch(`${api}/production-optimization/runs/${runId}/before-after`, { cache: "no-store" })
+          .then(async (response) => (response.ok ? response.json() : null))
+          .catch(() => null),
+      ])
+        .then(([data, baPayload]) => {
           if (!alive) return;
           setRun(data);
+          const pc = baPayload?.principal_comparison;
+          if (pc?.before_reference?.monthly_plans && pc?.after_principal?.monthly_plans) {
+            setPrincipalMonthly({
+              beforeByPeriod: Object.fromEntries((pc.before_reference.monthly_plans as MonthlyCommercialSummary[]).map((m) => [m.period, m])),
+              afterByPeriod: Object.fromEntries((pc.after_principal.monthly_plans as MonthlyCommercialSummary[]).map((m) => [m.period, m])),
+              comparabilityNote: pc.comparability?.note ?? "",
+            });
+          }
           const firstActive = data.product_plans.find((item) => Number(item.production) > 1e-6)?.period;
           if (firstActive !== undefined) {
             setPeriod((current) => {
@@ -139,8 +209,7 @@ export function FactoryVisualizationModule() {
     return () => window.clearInterval(timer);
   }, [playing, playbackDuration, simulatedDuration]);
 
-  function launchWithMode(rawBase: SimulationConfig, mode: SimMode, checked: PlanScheduleValidation, report: PresentVsOptimizedSimulationReport) {
-    const activeCfg = mode === "present" ? report.presentConfig : report.optimizedConfig;
+  function launchConfig(activeCfg: SimulationConfig, rawBase: SimulationConfig, checked: PlanScheduleValidation) {
     const instance = new FactorySimulation(activeCfg);
     engine.current = instance;
     const initial = instance.snapshot();
@@ -154,15 +223,65 @@ export function FactoryVisualizationModule() {
     setPlaying(!initial.complete && !initial.blocked);
   }
 
+  function resolveActiveConfig(
+    mode: SimMode,
+    kind: ComparisonKind,
+    rep: PresentVsOptimizedSimulationReport | null,
+    intRep: IntegralPlanComparisonReport | null,
+    isoRep: IsolatedPolicyComparisonReport | null,
+  ): SimulationConfig | null {
+    if (kind === "integral" && intRep) {
+      return mode === "present" ? intRep.beforeConfig : intRep.afterConfig;
+    }
+    if (kind === "isolated" && isoRep) {
+      return mode === "present" ? isoRep.baseline.config : isoRep.alternative.config;
+    }
+    if (rep) {
+      return mode === "present" ? rep.presentConfig : rep.optimizedConfig;
+    }
+    return null;
+  }
+
   function startSimulation(next: SimulationConfig, checked: PlanScheduleValidation, report: PresentVsOptimizedSimulationReport) {
+    const setupRate = Number((validRun?.input_snapshot.model_options as { setup_cost_per_lot?: string | number } | undefined)?.setup_cost_per_lot ?? SETUP_COST_PER_LOT);
+    const refMonth = principalMonthly?.beforeByPeriod[period];
+    let nextIntegral: IntegralPlanComparisonReport | null = null;
+    if (refMonth?.schedule?.config && savedSchedule?.config) {
+      nextIntegral = compareIntegralPlansSimulation(refMonth.schedule.config, savedSchedule.config, checked.horizon, {
+        setupRate,
+        beforeSetupCost: refMonth.schedule.setup_cost,
+        afterSetupCost: savedSchedule.setup_cost,
+      });
+    }
+    const nextIsolated = compareIsolatedPolicySimulation(
+      report.optimizedConfig,
+      checked.horizon,
+      { label: "Correctivo + 4 h", maintenanceMode: "corrective", changeoverTime: CHANGEOVER_TIME_PRESENT },
+      { label: "Predictivo + SMED 2 h", maintenanceMode: "predictive", changeoverTime: CHANGEOVER_TIME_IMPROVED },
+      setupRate,
+    );
+    const effectiveKind: ComparisonKind = nextIntegral ? comparisonKind : "isolated";
+    setComparisonKind(effectiveKind);
     setComparison(report);
-    launchWithMode(next, simMode, checked, report);
+    setIntegralReport(nextIntegral);
+    setIsolatedReport(nextIsolated);
+    const activeCfg = resolveActiveConfig(simMode, effectiveKind, report, nextIntegral, nextIsolated) ?? report.optimizedConfig;
+    launchConfig(activeCfg, next, checked);
   }
 
   function switchSimMode(nextMode: SimMode) {
     setSimMode(nextMode);
-    if (baseConfig && validation && comparison) {
-      launchWithMode(baseConfig, nextMode, validation, comparison);
+    if (baseConfig && validation) {
+      const activeCfg = resolveActiveConfig(nextMode, comparisonKind, comparison, integralReport, isolatedReport);
+      if (activeCfg) launchConfig(activeCfg, baseConfig, validation);
+    }
+  }
+
+  function switchComparisonKind(nextKind: ComparisonKind) {
+    setComparisonKind(nextKind);
+    if (baseConfig && validation) {
+      const activeCfg = resolveActiveConfig(simMode, nextKind, comparison, integralReport, isolatedReport);
+      if (activeCfg) launchConfig(activeCfg, baseConfig, validation);
     }
   }
 
@@ -184,6 +303,8 @@ export function FactoryVisualizationModule() {
     setConfig(null);
     setBaseConfig(null);
     setComparison(null);
+    setIntegralReport(null);
+    setIsolatedReport(null);
     setTransfers([]);
     setValidation(null);
   }
@@ -244,10 +365,25 @@ export function FactoryVisualizationModule() {
               <label>Mes del plan<select disabled={Boolean(snapshot)} value={period} onChange={(e) => setPeriod(Number(e.target.value))}>{resources.periods.map((item) => <option key={item} value={item}>Mes {item}</option>)}</select></label>
               <label>Plan de producción<select disabled={Boolean(snapshot)} value={runId} onChange={(e) => setRunId(e.target.value)}><option value="">Selecciona un plan</option>{overview?.recent_runs.filter((item) => item.status === "succeeded" && item.dataset_id === resources.dataset.id).map((item) => <option key={item.id} value={item.id}>Escenario {item.scenario} · {item.id.slice(0, 8)} · {new Date(item.created_at).toLocaleString("es-PE")}</option>)}</select></label>
               <label>
-                Modo Simulador (Antes vs. Ahora)
+                Tipo de comparación 3D
+                <select value={comparisonKind} onChange={(e) => switchComparisonKind(e.target.value as ComparisonKind)}>
+                  <option value="integral">Comparación Integral (Antes: Referencia L4L/FIFO vs. Después: Corrida principal)</option>
+                  <option value="isolated">Modo Aislado de Política (Mismo plan, orden y lotes: Mantenimiento / SMED)</option>
+                </select>
+              </label>
+              <label>
+                Escenario en escena 3D
                 <select value={simMode} onChange={(e) => switchSimMode(e.target.value as SimMode)}>
-                  <option value="optimized">{savedSchedule ? "Ahora · Secuencia guardada del Modelo 05" : "Ahora · Mantenimiento predictivo + cambio ágil"}</option>
-                  <option value="present">Antes · Presente (Sin prevención + fallas correctivas + cambio lento)</option>
+                  <option value="optimized">
+                    {comparisonKind === "integral"
+                      ? "Después · Secuencia guardada de la corrida principal (M05)"
+                      : "Política alternativa · Predictivo + SMED 2 h (plan congelado)"}
+                  </option>
+                  <option value="present">
+                    {comparisonKind === "integral"
+                      ? "Antes · Referencia académica independiente (L4L / despacho FIFO)"
+                      : "Política base · Correctivo + cambio 4 h (plan congelado)"}
+                  </option>
                 </select>
               </label>
             </div>
@@ -439,89 +575,176 @@ export function FactoryVisualizationModule() {
             </aside>
           </section>
 
-          {comparison && config && (
-            <section className="optimization-panel" style={{ marginTop: 14 }}>
-              <div className="optimization-panel-heading">
-                <div>
-                  <p className="eyebrow">Comparativo completo en eventos discretos</p>
-                  <h2>Antes vs. Ahora lado a lado (Gantt y KPIs por máquina)</h2>
+          {comparison && config && (() => {
+            const isIntegral = comparisonKind === "integral" && Boolean(integralReport);
+            const beforeM = isIntegral
+              ? integralReport!.before
+              : isolatedReport
+                ? isolatedReport.baseline.metrics
+                : null;
+            const afterM = isIntegral
+              ? integralReport!.after
+              : isolatedReport
+                ? isolatedReport.alternative.metrics
+                : null;
+            const deltaM = isIntegral ? integralReport!.delta : isolatedReport?.delta ?? null;
+            const beforeTimeline = isIntegral
+              ? integralReport!.beforeTimeline
+              : isolatedReport
+                ? isolatedReport.baseline.timeline
+                : comparison.presentTimeline;
+            const afterTimeline = isIntegral
+              ? integralReport!.afterTimeline
+              : isolatedReport
+                ? isolatedReport.alternative.timeline
+                : comparison.optimizedTimeline;
+            const beforeKpis = isIntegral
+              ? integralReport!.beforeKpis
+              : isolatedReport
+                ? isolatedReport.baseline.kpis
+                : comparison.presentKpis;
+            const afterKpis = isIntegral
+              ? integralReport!.afterKpis
+              : isolatedReport
+                ? isolatedReport.alternative.kpis
+                : comparison.optimizedKpis;
+            const afterModeText = savedSchedule?.config
+              ? `${policyModeLabel(savedSchedule.config.maintenanceProfile?.mode)} + cambio de ${formatHours(savedSchedule.config.changeoverTime ?? 0)}`
+              : `Predictivo + cambio de ${formatHours(CHANGEOVER_TIME_IMPROVED)}`;
+            const beforeTitle = isIntegral
+              ? `Antes · Plan de referencia L4L/FIFO (${policyModeLabel(integralReport!.beforeConfig.maintenanceProfile?.mode)} + cambio de ${formatHours(integralReport!.beforeConfig.changeoverTime ?? 0)})`
+              : `Base aislada (plan congelado) · Correctivo + cambio de ${formatHours(CHANGEOVER_TIME_PRESENT)}`;
+            const afterTitle = isIntegral
+              ? `Después · Corrida principal M05 (${afterModeText})`
+              : `Alternativa aislada (plan congelado) · Predictivo + cambio de ${formatHours(CHANGEOVER_TIME_IMPROVED)}`;
+            const beforeComm = principalMonthly?.beforeByPeriod[period];
+            const afterComm = principalMonthly?.afterByPeriod[period];
+            const maxGanttTime = Math.max(activeBeforeMakespan, activeAfterMakespan, comparison.horizonUsed);
+
+            return (
+              <section className="optimization-panel" style={{ marginTop: 14 }}>
+                <div className="optimization-panel-heading">
+                  <div>
+                    <p className="eyebrow">
+                      {isIntegral
+                        ? "Comparación Integral de Planificación (cantidades x_ref independientes vs. x* principal)"
+                        : "Comparación Aislada de Política Operativa (plan, orden, lotes y liberaciones congelados)"}
+                    </p>
+                    <h2>Antes vs. Después lado a lado (Gantt, métricas de horizonte y KPIs)</h2>
+                  </div>
+                  <span>Ventana operativa W: {formatHours(comparison.horizonUsed)}</span>
                 </div>
-                <span>Ventana operativa del mes: {formatHours(comparison.horizonUsed)}</span>
-              </div>
-              <div className="sim-compare-grid">
-                <SimulationGantt
-                  title={`Antes · Correctivo + cambio de ${formatHours(CHANGEOVER_TIME_PRESENT)}`}
-                  intervals={comparison.presentTimeline}
-                  products={config.products.map((p) => p.code)}
-                  horizon={comparison.horizonUsed}
-                  maxTime={Math.max(comparison.present.makespan, comparison.optimized.makespan, comparison.horizonUsed)}
-                />
-                <SimulationGantt
-                  title={`Ahora · Predictivo + cambio de ${formatHours(CHANGEOVER_TIME_IMPROVED)}`}
-                  intervals={comparison.optimizedTimeline}
-                  products={config.products.map((p) => p.code)}
-                  horizon={comparison.horizonUsed}
-                  maxTime={Math.max(comparison.present.makespan, comparison.optimized.makespan, comparison.horizonUsed)}
-                />
-              </div>
 
-              <div className="resource-table optimization-table" style={{ marginTop: 14 }}>
-                <table>
-                  <thead>
-                    <tr>
-                      <th scope="col">Indicador operativo / KPI</th>
-                      <th scope="col">Antes (Correctivo)</th>
-                      <th scope="col">Ahora (Predictivo + SMED)</th>
-                      <th scope="col">Diferencia</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr><td><strong>Duración simulada del mes</strong></td><td>{formatHours(comparison.present.makespan)}</td><td>{formatHours(comparison.optimized.makespan)}</td><td>{formatHours(durationDifference)} ({format(durationDifferencePct)}%)</td></tr>
-                    <tr><td><strong>Cumplimiento ventana</strong></td><td>{comparison.present.exceedsHorizonPct > 0 ? `Excede ${format(comparison.present.exceedsHorizonPct)} %` : "Dentro de ventana"}</td><td>{comparison.optimized.exceedsHorizonPct > 0 ? `Excede ${format(comparison.optimized.exceedsHorizonPct)} %` : "Dentro de ventana"}</td><td>—</td></tr>
-                    <tr><td><strong>Tiempo promedio por lote</strong></td><td>{formatHours(comparison.presentKpis.avgLeadTime)}</td><td>{formatHours(comparison.optimizedKpis.avgLeadTime)}</td><td>{formatHours(comparison.optimizedKpis.avgLeadTime - comparison.presentKpis.avgLeadTime)}</td></tr>
-                    <tr><td><strong>Cuello de botella simulado</strong></td><td>{comparison.presentKpis.bottleneck ? `${comparison.presentKpis.bottleneck.machine} (${format(comparison.presentKpis.bottleneck.utilization * 100)}%)` : "—"}</td><td>{comparison.optimizedKpis.bottleneck ? `${comparison.optimizedKpis.bottleneck.machine} (${format(comparison.optimizedKpis.bottleneck.utilization * 100)}%)` : "—"}</td><td>—</td></tr>
-                    <tr><td><strong>Fallas y tiempo detenido acumulado</strong></td><td>{comparison.present.breakdowns} ({formatHours(comparison.present.downtime)}-máquina)</td><td>{comparison.optimized.breakdowns} ({formatHours(comparison.optimized.downtime)}-máquina)</td><td>{comparison.savings.breakdownsAvoided} fallas evitadas</td></tr>
-                    <tr><td><strong>Cambios de formato y tiempo acumulado</strong></td><td>{comparison.present.changeovers} ({formatHours(comparison.present.changeoverTime)}-máquina)</td><td>{comparison.optimized.changeovers} ({formatHours(comparison.optimized.changeoverTime)}-máquina)</td><td>{formatHours(comparison.optimized.changeoverTime - comparison.present.changeoverTime)}-máquina</td></tr>
-                    <tr><td><strong>Durabilidad media restante</strong></td><td>{format(comparison.present.avgDurabilityPct)} %</td><td>{format(comparison.optimized.avgDurabilityPct)} %</td><td>+{format(comparison.savings.durabilityGainPct)} pts</td></tr>
-                    <tr><td><strong>Costo operativo (prog. + rep. + setup)</strong></td><td>{usd(comparison.present.estimatedOperationalCost)}</td><td>{usd(comparison.optimized.estimatedOperationalCost)}</td><td>{comparison.savings.costSaved >= 0 ? "+" : ""}{usd(comparison.savings.costSaved)}</td></tr>
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="resource-table optimization-table" style={{ marginTop: 14 }}>
-                <table>
-                  <thead>
-                    <tr>
-                      <th scope="col">Máquina</th>
-                      <th scope="col">Utilización Antes</th>
-                      <th scope="col">Disponibilidad Antes</th>
-                      <th scope="col">Utilización Ahora</th>
-                      <th scope="col">Disponibilidad Ahora</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {comparison.optimizedKpis.perMachine.map((optRow) => {
-                      const preRow = comparison.presentKpis.perMachine.find((m) => m.machine === optRow.machine);
-                      return (
-                        <tr key={optRow.machine}>
-                          <td><strong>{optRow.machine}</strong></td>
-                          <td>{preRow ? `${format(preRow.utilization * 100)} %` : "—"}</td>
-                          <td>{preRow ? `${format(preRow.availability * 100)} %` : "—"}</td>
-                          <td>{format(optRow.utilization * 100)} %</td>
-                          <td>{format(optRow.availability * 100)} %</td>
+                {isIntegral && beforeComm && afterComm && (
+                  <div className="resource-table optimization-table" style={{ marginTop: 10 }}>
+                    <table>
+                      <thead>
+                        <tr>
+                          <th scope="col">Indicador comercial del Mes {period} (evaluador común M05B)</th>
+                          <th scope="col">Antes · Referencia L4L/FIFO</th>
+                          <th scope="col">Después · Corrida principal M05</th>
+                          <th scope="col">Diferencia (Después − Antes)</th>
                         </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-              {liveKpis && (
-                <p className="factory-hint">
-                  Tras {formatHours(snapshot?.time ?? 0)} de simulación, se completan {format(liveKpis.throughput * secondsPerHour)} m/h en promedio. Tiempo medio por lote {formatHours(liveKpis.avgLeadTime)} · Cuello de botella {liveKpis.bottleneck ? `${liveKpis.bottleneck.machine} (${format(liveKpis.bottleneck.utilization * 100)}%)` : "—"}.
-                </p>
-              )}
-            </section>
-          )}
+                      </thead>
+                      <tbody>
+                        <tr><td><strong>Producción mensual planificada (m)</strong></td><td>{format(beforeComm.total_production)}</td><td>{format(afterComm.total_production)}</td><td>{signedFmt(afterComm.total_production - beforeComm.total_production)}</td></tr>
+                        <tr><td><strong>Contrato atendido / Faltante (m)</strong></td><td>{format(beforeComm.contract_delivered)} / {format(beforeComm.contract_shortage)}</td><td>{format(afterComm.contract_delivered)} / 0</td><td>{signedFmt(-beforeComm.contract_shortage)} m faltante</td></tr>
+                        <tr><td><strong>Ventas opcionales atendidas (m)</strong></td><td>{format(beforeComm.optional_sales)}</td><td>{format(afterComm.optional_sales)}</td><td>{signedFmt(afterComm.optional_sales - beforeComm.optional_sales)}</td></tr>
+                        <tr><td><strong>Inventario final del mes (m)</strong></td><td>{format(beforeComm.ending_inventory)}</td><td>{format(afterComm.ending_inventory)}</td><td>{signedFmt(afterComm.ending_inventory - beforeComm.ending_inventory)}</td></tr>
+                        <tr><td><strong>Margen económico del periodo (USD)</strong></td><td>{usd(beforeComm.period_margin)}</td><td>{usd(afterComm.period_margin)}</td><td>{signedUsdFmt(afterComm.period_margin - beforeComm.period_margin)}</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                <div className="sim-compare-grid" style={{ marginTop: 14 }}>
+                  <SimulationGantt
+                    title={beforeTitle}
+                    intervals={beforeTimeline}
+                    products={(isIntegral ? integralReport!.beforeConfig : config).products.map((p) => p.code)}
+                    horizon={comparison.horizonUsed}
+                    maxTime={maxGanttTime}
+                  />
+                  <SimulationGantt
+                    title={afterTitle}
+                    intervals={afterTimeline}
+                    products={(isIntegral ? integralReport!.afterConfig : config).products.map((p) => p.code)}
+                    horizon={comparison.horizonUsed}
+                    maxTime={maxGanttTime}
+                  />
+                </div>
+
+                {beforeM && afterM && deltaM && (
+                  <div className="resource-table optimization-table" style={{ marginTop: 14 }}>
+                    <table>
+                      <thead>
+                        <tr>
+                          <th scope="col">Indicador operativo DES (Mes {period})</th>
+                          <th scope="col">{isIntegral ? "Antes (Referencia L4L/FIFO)" : "Base (Correctivo + 4 h)"}</th>
+                          <th scope="col">{isIntegral ? "Después (Corrida principal)" : "Alternativa (Predictivo + SMED 2 h)"}</th>
+                          <th scope="col">Diferencia con signo (Después − Antes)</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr><td><strong>Finalización dentro de ventana W ({formatHours(comparison.horizonUsed)})</strong></td><td>{beforeM.completedWithinHorizon ? "Completa en W" : `Incompleta (${format(beforeM.finishedWithinHorizon)} / ${format(beforeM.expectedQuantity)} m)`}</td><td>{afterM.completedWithinHorizon ? "Completa en W" : `Incompleta (${format(afterM.finishedWithinHorizon)} / ${format(afterM.expectedQuantity)} m)`}</td><td>{signedFmt(deltaM.finishedWithinHorizon)} m en W</td></tr>
+                        <tr><td><strong>Makespan eventual (duración total)</strong></td><td>{formatHours(beforeM.makespan)}</td><td>{formatHours(afterM.makespan)}</td><td>{deltaM.makespan >= 0 ? "+" : "-"}{formatHours(Math.abs(deltaM.makespan))}</td></tr>
+                        <tr><td><strong>Exceso sobre ventana W</strong></td><td>{formatHours(beforeM.overrunSeconds)}</td><td>{formatHours(afterM.overrunSeconds)}</td><td>{deltaM.overrunSeconds >= 0 ? "+" : "-"}{formatHours(Math.abs(deltaM.overrunSeconds))}</td></tr>
+                        <tr><td><strong>Fallas y tiempo detenido acumulado</strong></td><td>{beforeM.breakdowns} ({formatHours(beforeM.downtime)}-máq)</td><td>{afterM.breakdowns} ({formatHours(afterM.downtime)}-máq)</td><td>{signedFmt(deltaM.breakdowns)} fallas</td></tr>
+                        <tr><td><strong>Cambios de formato y tiempo acumulado</strong></td><td>{beforeM.changeovers} ({formatHours(beforeM.changeoverTime)}-máq)</td><td>{afterM.changeovers} ({formatHours(afterM.changeoverTime)}-máq)</td><td>{signedFmt(deltaM.changeovers)} cambios</td></tr>
+                        <tr><td><strong>Durabilidad media restante</strong></td><td>{format(beforeM.avgDurabilityPct)} %</td><td>{format(afterM.avgDurabilityPct)} %</td><td>{signedFmt(deltaM.avgDurabilityPct)} pts</td></tr>
+                        <tr><td><strong>Subtotal operativo 3D (setup + reparaciones)</strong></td><td>{usd(beforeM.operationalSubtotal)}</td><td>{usd(afterM.operationalSubtotal)}</td><td>{signedUsdFmt(deltaM.operationalSubtotal)}</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                <div className="resource-table optimization-table" style={{ marginTop: 14 }}>
+                  <table>
+                    <thead>
+                      <tr>
+                        <th scope="col">Máquina</th>
+                        <th scope="col">Utilización Antes</th>
+                        <th scope="col">Disponibilidad Antes</th>
+                        <th scope="col">Utilización Después</th>
+                        <th scope="col">Disponibilidad Después</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {afterKpis.perMachine.map((optRow) => {
+                        const preRow = beforeKpis.perMachine.find((m) => m.machine === optRow.machine);
+                        return (
+                          <tr key={optRow.machine}>
+                            <td><strong>{optRow.machine}</strong></td>
+                            <td>{preRow ? `${format(preRow.utilization * 100)} %` : "—"}</td>
+                            <td>{preRow ? `${format(preRow.availability * 100)} %` : "—"}</td>
+                            <td>{format(optRow.utilization * 100)} %</td>
+                            <td>{format(optRow.availability * 100)} %</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                {liveKpis && (
+                  <p className="factory-hint">
+                    Tras {formatHours(snapshot?.time ?? 0)} de simulación, se completan {format(liveKpis.throughput * secondsPerHour)} m/h en promedio. Tiempo medio por lote {formatHours(liveKpis.avgLeadTime)} · Cuello de botella {liveKpis.bottleneck ? `${liveKpis.bottleneck.machine} (${format(liveKpis.bottleneck.utilization * 100)}%)` : "—"}.
+                  </p>
+                )}
+              </section>
+            );
+          })()}
+
+          <section className="optimization-panel" style={{ marginTop: 14 }}>
+            <div className="optimization-panel-heading">
+              <div><p className="eyebrow">Transparencia metodológica</p><h2>Alcance y limitaciones del Simulador 3D</h2></div>
+              <span>DES determinista mensual</span>
+            </div>
+            <ul style={{ margin: "8px 0 0 18px", fontSize: 13, lineHeight: 1.55 }}>
+              <li>Cada periodo mensual se simula de forma independiente: el estado de colas, la durabilidad de máquinas y el tiempo de cambio se reinician al inicio de cada mes (no existe WIP continuo entre meses).</li>
+              <li>Cuando el archivo Excel no incluye la hoja explícita <code>Sim_Rutas</code>, el sistema propone asignaciones de etapa-máquina de forma determinista con fines de visualización.</li>
+              <li>El simulador de eventos discretos evalúa y reproduce secuencias factibles; no reoptimiza el modelo MILP ni sustituye el margen integral del Módulo 05 (el subtotal operativo 3D incluye únicamente setup y reparaciones del mes).</li>
+            </ul>
+          </section>
 
           <section className="optimization-panel factory-machine-list">
             <div><h2>Máquinas de la fábrica</h2><p>Selecciona una máquina para ver su estado, durabilidad, cambios y fallas en esta simulación.</p></div>
