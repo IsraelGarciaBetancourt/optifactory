@@ -7,6 +7,7 @@ import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from 
 import { Box, Pause, Play, RotateCcw, Scale, Square } from "lucide-react";
 import { authenticatedFetch } from "../lib/api";
 import {
+  comparePresentVsOptimizedSimulation,
   computeSimulationKpis,
   FactorySimulation,
   type PlanScheduleValidation,
@@ -200,6 +201,7 @@ export function FactoryVisualizationModule() {
   }, [resources, product, validRun, period, config]);
 
   const planned = useMemo(() => Object.fromEntries((validRun?.product_plans ?? []).filter((item) => item.period === period).map((item) => [item.product_code, Number(item.production)])), [validRun, period]);
+  const savedSchedule = validRun?.input_snapshot.production_schedule?.find((item) => item.period === period);
   const hasProductionInPeriod = useMemo(() => Object.values(planned).some((val) => val > 1e-6), [planned]);
   const liveKpis = useMemo(
     () => (snapshot ? computeSimulationKpis(liveTimeline, liveLeadTimes, snapshot.time, snapshot.finishedQuantity) : null),
@@ -244,7 +246,7 @@ export function FactoryVisualizationModule() {
               <label>
                 Modo Simulador (Antes vs. Ahora)
                 <select value={simMode} onChange={(e) => switchSimMode(e.target.value as SimMode)}>
-                  <option value="optimized">Ahora · Con OptiFactory (Mantenimiento predictivo + cambio ágil)</option>
+                  <option value="optimized">{savedSchedule ? "Ahora · Secuencia guardada del Modelo 05" : "Ahora · Mantenimiento predictivo + cambio ágil"}</option>
                   <option value="present">Antes · Presente (Sin prevención + fallas correctivas + cambio lento)</option>
                 </select>
               </label>
@@ -254,7 +256,18 @@ export function FactoryVisualizationModule() {
 
           {validRun ? (
             hasProductionInPeriod ? (
-              <SimulationSetup
+              savedSchedule?.config ? (
+                <section className="optimization-panel">
+                  <h2>Secuencia guardada del Mes {period}</h2>
+                  <p>Duración verificada de {formatHours(savedSchedule.completion)} · ventana de {formatHours(savedSchedule.horizon)}.</p>
+                  <button type="button" className="optimization-run-button" disabled={Boolean(snapshot)} onClick={() => {
+                    const config = savedSchedule.config;
+                    if (!config) return;
+                    const report = comparePresentVsOptimizedSimulation(config, savedSchedule.horizon, { config, setupCost: savedSchedule.setup_cost });
+                    startSimulation(config, { strategy: "guardada", horizon: savedSchedule.horizon, completion: savedSchedule.completion }, report);
+                  }}>Reproducir secuencia del plan</button>
+                </section>
+              ) : <SimulationSetup
                 key={`${resources.dataset.id}:${runId}:${period}`}
                 products={resources.products}
                 imported={resources.simulation}
@@ -289,7 +302,7 @@ export function FactoryVisualizationModule() {
                 </p>
               </article>
               <article>
-                <small>Ahora · Predictivo + cambio de {formatHours(CHANGEOVER_TIME_IMPROVED)}</small>
+                <small>{savedSchedule ? "Ahora · Secuencia y condiciones del Modelo 05" : `Ahora · Predictivo + cambio de ${formatHours(CHANGEOVER_TIME_IMPROVED)}`}</small>
                 <strong style={{ display: "block", fontSize: 18, margin: "6px 0", color: "#0f62fe" }}>{formatHours(comparison.optimized.makespan)}</strong>
                 <p style={{ margin: 0, fontSize: 12, color: "#4b5f79" }}>
                   {comparison.optimized.exceedsHorizonPct > 0
@@ -330,7 +343,7 @@ export function FactoryVisualizationModule() {
                 <summary>{overrun > 0.01
                   ? `El modo seleccionado excede la ventana en ${formatHours(overrun)}`
                   : "El modo seleccionado cabe en la ventana simulada"}</summary>
-                <p>Secuencia {validation.strategy}. La secuencia base termina en {formatHours(validation.completion)} antes de simular cambios y paradas. Ambos modos usan las mismas cantidades, rutas y llegadas.</p>
+                <p>{validation.strategy === "guardada" ? `El Modelo 05 verificó la secuencia en ${formatHours(validation.completion)} con los cambios y paradas configurados.` : `Secuencia ${validation.strategy}. La secuencia base termina en ${formatHours(validation.completion)} antes de simular cambios y paradas.`} Ambos modos usan las mismas cantidades, rutas y llegadas.</p>
               </details>
             )}
 

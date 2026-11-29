@@ -109,7 +109,7 @@ _STATIC_SOFTWARE_CHUNKS: tuple[RagChunk, ...] = (
         text=(
             "OptiFactory usa autenticación JWT (access token de 8 h y refresh token de 30 días) con contraseñas "
             "hasheadas. Existen dos roles: Administrador (admin) puede subir y activar Excels en ETL, cambiar "
-            "unidades y API key de Gemini en Configuración, ejecutar corridas MILP y crear experimentos What-If; "
+            "probar la conexión de OpenRouter en Configuración, ejecutar corridas MILP y crear experimentos What-If; "
             "Solo consulta (viewer) puede explorar todos los módulos, gráficas, simulador 3D, reportes y consultar "
             "a Kusky sin alterar los datos del servidor."
         ),
@@ -119,7 +119,7 @@ _STATIC_SOFTWARE_CHUNKS: tuple[RagChunk, ...] = (
         source="Software · Mapa de Módulos",
         title="Lista completa de todos los módulos de OptiFactory",
         text=(
-            "OptiFactory organiza el flujo en 14 pantallas: Configuración (unidades y clave Gemini), "
+            "OptiFactory organiza el flujo en 14 pantallas: Configuración (unidades y OpenRouter), "
             "00 Contexto de la fábrica (caso y UML), 00 Cómo se calcula el plan (modelo IO-1), "
             "01 Carga y revisión de datos (ETL), 02 Productos y maquinaria, 03 Demanda y ventas, "
             "04 Costos y rentabilidad, 05 Optimización de producción (MILP HiGHS), "
@@ -132,12 +132,10 @@ _STATIC_SOFTWARE_CHUNKS: tuple[RagChunk, ...] = (
     RagChunk(
         chunk_id="sw-mod-settings",
         source="Módulo Configuración",
-        title="Configuración: unidades del proyecto y API de Gemini para Kusky",
+        title="Configuración: unidades del proyecto y OpenRouter para Kusky",
         text=(
-            "El módulo Configuración permite al administrador definir las unidades interpretadas del proyecto "
-            "(moneda fija USD, unidad de tiempo/capacidad y unidad de cantidad de producto) y configurar la "
-            "API key de Gemini y modelo (gemini-2.5-flash, gemini-2.5-pro, gemini-2.0-flash) para activar "
-            "Kusky con Gemini + RAG, incluyendo botón de prueba de conexión."
+            "El módulo Configuración muestra USD, metros y segundos. Kusky usa OPENROUTER_API_KEY y "
+            "OPENROUTER_MODEL del entorno, con un botón para comprobar la conexión."
         ),
     ),
     RagChunk(
@@ -295,13 +293,13 @@ _STATIC_SOFTWARE_CHUNKS: tuple[RagChunk, ...] = (
     RagChunk(
         chunk_id="sw-kusky",
         source="Software · Kusky IA",
-        title="Cómo funciona Kusky (RAG sobre todo el software + API de Gemini + Excel en vivo)",
+        title="Cómo funciona Kusky (OpenRouter, RAG y Excel en vivo)",
         text=(
             "Kusky es el asistente flotante de OptiFactory impulsado por un motor RAG (Retrieval-Augmented "
             "Generation) con recuperación BM25 que indexa toda la arquitectura del software, los 14 módulos, los "
             "servicios del backend y los datos en vivo del Excel activo y última corrida MILP. Se conecta a la API "
-            "de Gemini (gemini-2.5-flash por defecto) configurando GEMINI_API_KEY en el módulo Configuración o en "
-            ".env / Coolify, con respaldo automático en OpenRouter o motor RAG local."
+            "de OpenRouter con el modelo y la clave configurados en el entorno. Si no hay respuesta disponible, "
+            "utiliza el motor RAG local."
         ),
     ),
 )

@@ -33,12 +33,13 @@ Los módulos funcionales actuales son:
 - balance de inventarios por producto y periodo, con trazabilidad de entradas,
   salidas, remanentes y costos de almacenamiento;
 - comparación con una referencia simulada de solo contratos;
-- experimentos de capacidad, precios y costos con factores uniformes;
-- vista ilustrativa de máquinas y exportación de resultados a Excel y PDF.
+- experimentos de demanda, precios y costos, capacidad por máquina y periodo, y sensibilidad de la relajación lineal;
+- secuencias de lotes verificadas con el motor de eventos discretos y reproducibles en el 3D;
+- programación estocástica de dos etapas, evaluación Monte Carlo y exportación de resultados.
 
-La secuenciación detallada por turnos, el análisis avanzado y una simulación
-física de eventos discretos forman parte del alcance posterior. La vista en
-perspectiva disponible es ilustrativa.
+El plan integrado usa una ventana de hasta 210 horas operativas por periodo.
+La secuenciación detallada por turnos de personal y la medición ambiental
+requieren sus propios datos.
 
 ## Arquitectura
 

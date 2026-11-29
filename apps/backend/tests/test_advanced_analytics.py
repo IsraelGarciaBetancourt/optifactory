@@ -24,7 +24,7 @@ from app.services.before_after import build_before_after_comparison
 from app.services.inventory_analytics import build_inventory_analytics
 from app.services.maintenance_analysis import build_maintenance_analysis
 from app.services.production_optimization import OptimizationInputError, create_optimization_run, execute_optimization_run
-from app.services.stochastic_decision import build_stochastic_analysis
+from app.services.stochastic_decision import _evaluate_fixed_plan_on_scenario, _run_monte_carlo, build_stochastic_analysis
 
 
 def _make_workbook_session() -> tuple[Session, object]:
@@ -138,6 +138,58 @@ def _asgi_post(path: str, payload: dict, token: str | None = None) -> tuple[int,
     return asyncio.run(invoke())
 
 
+@pytest.mark.parametrize("made, contract_short, optional_short, margin", [(0, 2, 5, -10), (1, 1, 5, 5), (4, 0, 3, 26)])
+def test_recourse_and_monte_carlo_count_all_unserved_meters(made, contract_short, optional_short, margin):
+    demand = {("A", 1): Decimal(2)}
+    revenue = {("A", 1): Decimal(20)}
+    offers = {("A", "N1", 1): {"demand": Decimal(3), "price": Decimal(3)},
+              ("A", "N2", 1): {"demand": Decimal(2), "price": Decimal(2)}}
+    data = {"products": ["A"], "machines": ["Máquina"], "periods": [1],
+            "scenarios": [{"scenario": 1, "normalized_probability": 1.0}],
+            "product_data": {"A": {"initial_stock": Decimal(0), "cost": Decimal(0)}},
+            "machine_costs": {"Máquina": (Decimal(0), Decimal(0))}, "holding_cost": Decimal("0.1"),
+            "non_contract_by_scen": {1: offers}, "contract_demand_by_scen": {1: demand}, "contract_revenue_by_scen": {1: revenue}}
+    plan = {"production": {("A", 1): made}, "regular_used": {("Máquina", 1): made}, "overtime_used": {("Máquina", 1): 0}}
+    lp = _evaluate_fixed_plan_on_scenario(data, plan, demand, revenue, offers, 5)
+    mc = _run_monte_carlo(data, plan, 5, 50, 0, 0, 42)
+    assert (lp["shortage_units"], lp["unmet_optional"], lp["margin"]) == (contract_short, optional_short, margin)
+    assert (mc["expected_contract_shortage"], mc["expected_optional_unmet"], mc["mean"]) == (contract_short, optional_short, margin)
+    assert mc["expected_stockout_units"] == contract_short + optional_short
+
+
+def test_archived_stochastic_analysis_is_retrievable(monkeypatch) -> None:
+    from sqlalchemy import select
+    from app.api.v1 import production_optimization
+    from app.models.etl import Dataset
+
+    db, engine = _make_workbook_session()
+    try:
+        user = User(id=uuid4(), username="stochastic_viewer", email="stochastic@example.org", hashed_password="unused", role="viewer", is_active=True)
+        db.add(user)
+        db.commit()
+        dataset_id = str(db.scalar(select(Dataset.id)))
+        token = create_access_token(user)
+        app.dependency_overrides[get_db] = lambda: db
+        snapshot = {"options": {"seed": 42}, "coefficients": {"products": ["A"]}}
+        def fake_analysis(_db, *, include_snapshot=False, **_kwargs):
+            return {"dataset": {"id": dataset_id}, "summary": {"vss": -1.0},
+                    **({"input_snapshot": snapshot} if include_snapshot else {})}
+        monkeypatch.setattr(production_optimization, "build_stochastic_analysis", fake_analysis)
+        endpoint = "/api/v1/production-optimization/stochastic-analysis"
+        status, body = _asgi_post(endpoint, {}, token)
+        assert status == 201
+        analysis_id = json.loads(body)["analysis_id"]
+        status, body = _asgi_get(f"{endpoint}/runs/{analysis_id}", token)
+        assert status == 200
+        result = json.loads(body)
+        assert result["input_snapshot"] == snapshot
+        assert result["summary"]["vss"] == -1
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        db.close()
+        engine.dispose()
+
+
 def test_extended_milp_dual_objective_lot_maintenance_and_regression() -> None:
     db, engine = _make_workbook_session()
     try:
@@ -243,8 +295,8 @@ def test_before_after_stochastic_inventory_and_maintenance_services() -> None:
         eev = stoch["summary"]["expected_value_eev"]
         assert ws >= rp - 0.1
         assert rp >= eev - 0.1
-        assert stoch["summary"]["evpi"] >= 0
-        assert stoch["summary"]["vss"] >= 0
+        assert stoch["summary"]["evpi"] == pytest.approx(ws - rp, abs=0.02)
+        assert stoch["summary"]["vss"] == pytest.approx(rp - eev, abs=0.02)
         assert len(stoch["decision_matrix"]) == 5
         assert set(stoch["criteria_winners"]) == {"bayes", "laplace", "wald_maximin", "maximax", "hurwicz", "savage_minimax_regret"}
         mc = stoch["monte_carlo"]
@@ -255,7 +307,8 @@ def test_before_after_stochastic_inventory_and_maintenance_services() -> None:
         # 7. Inventory Analytics (Forecast, Stockout Opportunity Cost, Overstock)
         inv = build_inventory_analytics(db, run_id=run.id, method="holt", forecast_horizon=3)
         assert inv["inventory_registration"]["registered"] is True
-        assert len(inv["forecast"]["model_comparison"]) == 4
+        assert {row["method"] for row in inv["forecast"]["model_comparison"]} == {"holt", "ses", "sma", "naive", "expected_scenarios"}
+        assert inv["forecast"]["evaluation_periods"] == 10
         assert inv["forecast"]["recommended_method"] in {"holt", "ses", "sma"}
         assert len(inv["forecast"]["aggregate_series"]) == 15  # 12 historical + 3 projections
         assert len(inv["forecast"]["product_forecasts"]) == 5

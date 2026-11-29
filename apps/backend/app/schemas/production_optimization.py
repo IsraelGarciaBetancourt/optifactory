@@ -50,6 +50,7 @@ class OptimizationRunCreateRequest(BaseModel):
     setup_cost_per_lot: Decimal = Field(default=Decimal("0"), ge=0, le=1000000)
     stockout_penalty: Decimal = Field(default=Decimal("0"), ge=0, le=10000)
     min_optional_service_pct: Decimal = Field(default=Decimal("0"), ge=0, le=100)
+    validate_schedule: bool = True
 
 
 class OptimizationExperimentRequest(BaseModel):
@@ -59,6 +60,10 @@ class OptimizationExperimentRequest(BaseModel):
     product_cost_factor: Decimal = Field(default=Decimal("1"), ge=0, le=3)
     machine_cost_factor: Decimal = Field(default=Decimal("1"), ge=0, le=3)
     holding_cost_factor: Decimal = Field(default=Decimal("1"), ge=0, le=3)
+    contract_demand_factor: Decimal = Field(default=Decimal("1"), ge=0, le=3)
+    non_contract_demand_factor: Decimal = Field(default=Decimal("1"), ge=0, le=3)
+    capacity_machine_code: str | None = Field(default=None, min_length=1, max_length=64)
+    capacity_period: int | None = Field(default=None, ge=1)
 
 
 class OptimizationRunSummaryResponse(BaseModel):

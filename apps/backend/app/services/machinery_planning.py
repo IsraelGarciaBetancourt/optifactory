@@ -22,8 +22,8 @@ MACHINERY_PLANNING_ASSUMPTIONS = {
     "source_unit_rule": "El proyecto interpreta los tiempos y capacidades en segundos. Se conservan los valores del archivo.",
     "critical_threshold_pct": CRITICAL_THRESHOLD,
     "high_load_threshold_pct": HIGH_LOAD_THRESHOLD,
-    "load_formula": "carga = producción planificada × tiempo de proceso del producto en la máquina",
-    "scheduling_limitation": "No es una secuenciación intraperiodo: no calcula fecha, hora, turno, orden ni inicio/fin de cada lote.",
+    "load_formula": "Carga de proceso = producción planificada × tiempo por metro. Uso total = carga de proceso + preparación.",
+    "scheduling_limitation": "Los totales son mensuales. Para consultar la secuencia de lotes, abre el 3D y elige la misma corrida.",
 }
 
 
@@ -100,7 +100,10 @@ def build_machinery_planning_overview(db: Session, run_id: UUID | None = None) -
         .where(OptimizationProductPlan.run_id == selected_run.id)
         .order_by(OptimizationProductPlan.period, OptimizationProductPlan.product_code)
     ))
-    operation_rows = db.execute(
+    snapshot = selected_run.input_snapshot or {}
+    saved_times = (snapshot.get("model_data") or {}).get("operation_times")
+    operation_rows = [{"product_code": p, "machine_code": m, "production_time": Decimal(seconds)}
+                      for (p, m), seconds in saved_times] if saved_times is not None else db.execute(
         select(
             domain.operation_times.c.product_code,
             domain.operation_times.c.machine_code,
@@ -111,11 +114,13 @@ def build_machinery_planning_overview(db: Session, run_id: UUID | None = None) -
     ).mappings().all()
 
     machine_periods: list[dict[str, Any]] = []
+    workload = {(row["machine_code"], row["period"]): row for row in snapshot.get("machine_workload", [])}
     machine_load_totals: dict[tuple[str, int], Decimal] = {}
     for row in machine_plan_rows:
         total_capacity = row.regular_capacity + row.overtime_capacity
         total_used = row.regular_used + row.overtime_used
         utilization = _ratio(total_used, total_capacity)
+        breakdown = workload.get((row.machine_code, row.period))
         machine_load_totals[(row.machine_code, row.period)] = total_used
         machine_periods.append({
             "machine_code": row.machine_code,
@@ -126,6 +131,8 @@ def build_machinery_planning_overview(db: Session, run_id: UUID | None = None) -
             "regular_used": row.regular_used,
             "overtime_used": row.overtime_used,
             "total_used": total_used,
+            "processing_seconds": breakdown["processing_seconds"] if breakdown else None,
+            "setup_seconds": breakdown["setup_seconds"] if breakdown else None,
             "free_capacity": max(total_capacity - total_used, ZERO),
             "utilization_pct": utilization,
             "regular_usage_pct": _ratio(row.regular_used, row.regular_capacity),

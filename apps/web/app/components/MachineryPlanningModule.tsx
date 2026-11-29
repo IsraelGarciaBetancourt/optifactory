@@ -328,7 +328,7 @@ export function MachineryPlanningModule() {
                 <div className="resource-table planning-table">
                   <table>
                     <thead><tr><th scope="col">Máquina</th><th scope="col">Regular usada / capacidad (s)</th><th scope="col">Extra usada / capacidad (s)</th><th scope="col">Uso total</th><th scope="col">Capacidad libre</th><th scope="col">Utilización</th><th scope="col">Estado</th></tr></thead>
-                    <tbody>{periodRows.map((row) => <tr key={row.machine_code}><td><button className="machine-link" type="button" onClick={() => setSelectedMachine(row.machine_code)}>{row.machine_code}</button></td><td>{number(row.regular_used)} / {number(row.regular_capacity)}</td><td>{number(row.overtime_used)} / {number(row.overtime_capacity)}</td><td>{number(row.total_used)}</td><td>{number(row.free_capacity)}</td><td><strong>{percent(row.utilization_pct)}</strong></td><td><span className={`planning-status ${row.status}`}>{statusLabels[row.status]}</span></td></tr>)}</tbody>
+                    <tbody>{periodRows.map((row) => <tr key={row.machine_code}><th scope="row"><button className="machine-link" type="button" onClick={() => setSelectedMachine(row.machine_code)}>{row.machine_code}</button></th><td>{number(row.regular_used)} / {number(row.regular_capacity)}</td><td>{number(row.overtime_used)} / {number(row.overtime_capacity)}</td><td>{number(row.total_used)}{row.setup_seconds != null && <><br /><small>{number(row.processing_seconds)} proceso + {number(row.setup_seconds)} preparación</small></>}</td><td>{number(row.free_capacity)}</td><td><strong>{percent(row.utilization_pct)}</strong></td><td><span className={`planning-status ${row.status}`}>{statusLabels[row.status]}</span></td></tr>)}</tbody>
                   </table>
                 </div>
               </section>
@@ -462,7 +462,7 @@ export function MachineryPlanningModule() {
               </section>
 
               <section className="planning-panel" style={{ marginTop: 14 }}>
-                <div className="planning-heading"><div><p className="eyebrow">Diagnóstico predictivo de los 14 equipos</p><h2>Agenda de intervención y riesgo por máquina</h2></div><span>{maintData.machines.length} equipos</span></div>
+                <div className="planning-heading"><div><p className="eyebrow">Perfiles de mantenimiento simulados</p><h2>Intervención y riesgo por máquina</h2></div><span>{maintData.machines.length} equipos</span></div>
                 <div className="resource-table planning-table" style={{ marginTop: 12 }}>
                   <table>
                     <thead><tr><th scope="col">Máquina</th><th scope="col">Riesgo</th><th scope="col">Durabilidad</th><th scope="col">Confiabilidad</th><th scope="col">Paradas est.</th><th scope="col">Mes sugerido</th><th scope="col">Acción predictiva / preventiva</th></tr></thead>

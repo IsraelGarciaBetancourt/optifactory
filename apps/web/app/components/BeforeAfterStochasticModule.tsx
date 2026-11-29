@@ -63,6 +63,14 @@ type BeforeAfterMetrics = {
   active_lots: number;
 };
 
+type SolverCertificate = {
+  status: string;
+  optimal_within_tolerance: boolean;
+  upper_bound: number | null;
+  relative_gap: number | null;
+  elapsed_seconds: number;
+};
+
 type BeforeAfterStep = {
   key: string;
   label: string;
@@ -74,6 +82,7 @@ type BeforeAfterStep = {
   overstock_units: number;
   max_utilization_pct: number;
   active_lots: number;
+  solver?: SolverCertificate | null;
 };
 
 type BeforeAfterBridgeItem = {
@@ -99,6 +108,7 @@ type BeforeAfterResponse = {
     stockout_reduction_usd: number;
     service_rate_gain_pts: number;
     roi_pct: number;
+    academic_note?: string;
   };
   period_comparison: Array<{
     period: number;
@@ -120,10 +130,17 @@ type BeforeAfterResponse = {
 };
 
 type StochasticResponse = {
+  analysis_id?: string;
   dataset: { id: string; original_filename: string; version: string };
   contract_code: string;
   flexibility: number;
   hurwicz_alpha: number;
+  method: {
+    contract_shortage_penalty_usd_per_m: number;
+    monte_carlo_seed: number;
+    rp_solver: SolverCertificate;
+    value_comparison: { consistent: boolean; solves_optimal_within_tolerance: boolean; tolerance_usd: number };
+  };
   summary: {
     wait_and_see_ws: number;
     stochastic_rp: number;
@@ -174,6 +191,8 @@ type StochasticResponse = {
     cvar_5: number;
     prob_positive_margin_pct: number;
     expected_stockout_units: number;
+    expected_contract_shortage: number;
+    expected_optional_unmet: number;
     histogram: Array<{ bin_min: number; bin_max: number; label: string; count: number }>;
   };
 };
@@ -240,8 +259,8 @@ export function BeforeAfterStochasticModule({ onNavigate }: { onNavigate?: (id: 
     try {
       const qs = new URLSearchParams({
         hurwicz_alpha: String(hurwiczAlpha),
-        demand_volatility_pct: String(Math.max(0, Math.min(60, Number(demandVolatility) || 15))),
-        breakdown_probability_pct: String(Math.max(0, Math.min(60, Number(breakdownProb) || 10))),
+        demand_volatility_pct: String(Math.max(0, Math.min(60, demandVolatility.trim() ? Number(demandVolatility) : 15))),
+        breakdown_probability_pct: String(Math.max(0, Math.min(60, breakdownProb.trim() ? Number(breakdownProb) : 10))),
         monte_carlo_iterations: "300",
       });
       if (selectedTerm && selectedTerm.includes(":")) {
@@ -249,7 +268,7 @@ export function BeforeAfterStochasticModule({ onNavigate }: { onNavigate?: (id: 
         qs.set("contract_code", contractCode);
         qs.set("flexibility", flex);
       }
-      const res = await authenticatedFetch(`${api}/production-optimization/stochastic-analysis?${qs.toString()}`, { cache: "no-store" });
+      const res = await authenticatedFetch(`${api}/production-optimization/stochastic-analysis?${qs.toString()}`, { method: "POST", cache: "no-store" });
       const payload = await res.json();
       if (!res.ok) throw new Error(payload.detail ?? "No se pudo calcular el análisis estocástico.");
       setStochData(payload as StochasticResponse);
@@ -259,6 +278,21 @@ export function BeforeAfterStochasticModule({ onNavigate }: { onNavigate?: (id: 
       setStochLoading(false);
     }
   }, [hurwiczAlpha, demandVolatility, breakdownProb]);
+
+  async function downloadStochasticEvidence(analysisId: string) {
+    try {
+      const response = await authenticatedFetch(`${api}/production-optimization/stochastic-analysis/runs/${analysisId}`);
+      if (!response.ok) throw new Error("No se pudo consultar el análisis guardado.");
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `optifactory-estocastico-${analysisId}.json`;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      setStochError(error instanceof Error ? error.message : "No se pudo exportar el análisis.");
+    }
+  }
 
   const loadOverview = useCallback(async () => {
     setInitError(null);
@@ -358,7 +392,7 @@ export function BeforeAfterStochasticModule({ onNavigate }: { onNavigate?: (id: 
           {!succeededRuns.length && overview && (
             <section className="optimization-panel">
               <h2>Primero ejecuta un plan en el Módulo 05</h2>
-              <p>Para comparar Antes (Presente) contra Ahora (Optimizado), calcula primero al menos un plan óptimo en el módulo 05.</p>
+              <p>Para ejecutar el comparativo, selecciona una corrida completada del módulo 05.</p>
               {onNavigate && (
                 <button type="button" className="optimization-run-button" style={{ marginTop: 12 }} onClick={() => onNavigate("optimization")}>
                   Ir a Optimización (M05) <ArrowRight size={16} />
@@ -456,7 +490,8 @@ export function BeforeAfterStochasticModule({ onNavigate }: { onNavigate?: (id: 
                   {bridgeChartData.length > 0 && (
                     <section className="optimization-results-grid" style={{ marginTop: 14 }}>
                       <article className="optimization-panel">
-                        <div className="optimization-panel-heading"><div><p className="eyebrow">Descomposición de valor (A → B → C → D)</p><h2>Puente de margen: efecto por palanca</h2></div><span>USD</span></div>
+                        <div className="optimization-panel-heading"><div><p className="eyebrow">Políticas simuladas (A → B → C → D)</p><h2>Variación de margen por escenario</h2></div><span>USD</span></div>
+                        {baData.delta.academic_note && <p>{baData.delta.academic_note}</p>}
                         <div className="optimization-chart">
                           <ResponsiveContainer width="100%" height="100%">
                             <BarChart data={bridgeChartData} margin={{ top: 10, right: 14, left: 0, bottom: 20 }}>
@@ -464,7 +499,7 @@ export function BeforeAfterStochasticModule({ onNavigate }: { onNavigate?: (id: 
                               <XAxis dataKey="label" tick={{ fontSize: 10 }} interval={0} angle={-12} textAnchor="end" height={52} />
                               <YAxis tick={{ fontSize: 12 }} />
                               <Tooltip formatter={(val) => usd(val as number)} />
-                              <Bar dataKey="value" name="Aporte al margen" radius={[6, 6, 0, 0]}>
+                              <Bar dataKey="value" name="Variación de margen" radius={[6, 6, 0, 0]}>
                                 {bridgeChartData.map((entry) => (
                                   <Cell key={entry.label} fill={entry.fill} />
                                 ))}
@@ -485,16 +520,18 @@ export function BeforeAfterStochasticModule({ onNavigate }: { onNavigate?: (id: 
                                 <th scope="col">Servicio</th>
                                 <th scope="col">Uso pico</th>
                                 <th scope="col">Lotes</th>
+                                <th scope="col">Resultado del solver</th>
                               </tr>
                             </thead>
                             <tbody>
                               {baData.steps.map((st) => (
                                 <tr key={st.key}>
-                                  <td><strong>{st.key} · {st.label}</strong></td>
+                                  <th scope="row">{st.key} · {st.label}</th>
                                   <td><strong>{usd(st.margin)}</strong></td>
                                   <td>{num(st.service_rate_pct)}%</td>
                                   <td>{num(st.max_utilization_pct)}%</td>
                                   <td>{st.active_lots}</td>
+                                  <td>{st.solver ? <>{st.solver.optimal_within_tolerance ? "Óptimo dentro de tolerancia" : "Factible"}{st.solver.relative_gap != null && <><br /><small>Brecha {num(st.solver.relative_gap * 100, 3)} %</small></>}</> : "Política heurística"}</td>
                                 </tr>
                               ))}
                             </tbody>
@@ -600,7 +637,7 @@ export function BeforeAfterStochasticModule({ onNavigate }: { onNavigate?: (id: 
                 <input type="range" min="0" max="1" step="0.05" value={hurwiczAlpha} onChange={(e) => setHurwiczAlpha(Number(e.target.value))} />
               </label>
               <label>Volatilidad demanda Monte Carlo (%)<input type="number" min="0" max="60" step="1" value={demandVolatility} onChange={(e) => setDemandVolatility(e.target.value)} /></label>
-              <label>Probabilidad falla máquina (%)<input type="number" min="0" max="60" step="1" value={breakdownProb} onChange={(e) => setBreakdownProb(e.target.value)} /></label>
+              <label>Probabilidad de pérdida de capacidad por mes (%)<input type="number" min="0" max="60" step="1" value={breakdownProb} onChange={(e) => setBreakdownProb(e.target.value)} /></label>
             </div>
             <button type="button" className="optimization-run-button" disabled={stochLoading} onClick={() => loadStochastic(termKey)}>
               {stochLoading ? <RefreshCw size={16} className="is-spinning" /> : <Sparkles size={16} />}
@@ -614,10 +651,19 @@ export function BeforeAfterStochasticModule({ onNavigate }: { onNavigate?: (id: 
           {stochData && (
             <>
               <section className="resource-metric-grid">
-                <article><span className="resource-metric-icon"><Award size={19} /></span><div><small>Solución Estocástica (RP)</small><strong>{usd(stochData.summary.stochastic_rp)}</strong><p>Mejor decisión única en 2 etapas</p></div></article>
+                <article><span className="resource-metric-icon"><Award size={19} /></span><div><small>Plan estocástico (RP)</small><strong>{usd(stochData.summary.stochastic_rp)}</strong><p>{stochData.method.rp_solver.optimal_within_tolerance ? "Óptimo del modelo dentro de la tolerancia" : "Plan factible con máximo sin certificar"}</p></div></article>
                 <article><span className="resource-metric-icon"><Sparkles size={19} /></span><div><small>Información Perfecta (WS)</small><strong>{usd(stochData.summary.wait_and_see_ws)}</strong><p>EVPI = {usd(stochData.summary.evpi)} ({num(stochData.summary.evpi_pct_of_rp)}%)</p></div></article>
-                <article><span className="resource-metric-icon"><TrendingUp size={19} /></span><div><small>Valor Solución Estocástica (VSS)</small><strong>+{usd(stochData.summary.vss)}</strong><p>Ganancia frente a EEV ({usd(stochData.summary.expected_value_eev)})</p></div></article>
-                <article><span className="resource-metric-icon"><ShieldAlert size={19} /></span><div><small>Riesgo Monte Carlo (VaR P5)</small><strong>{usd(stochData.monte_carlo.p5)}</strong><p>Media {usd(stochData.monte_carlo.mean)} · Prob &gt;0: {num(stochData.monte_carlo.prob_positive_margin_pct)}%</p></div></article>
+                <article><span className="resource-metric-icon"><TrendingUp size={19} /></span><div><small>Valor de la solución estocástica (VSS)</small><strong>{usd(stochData.summary.vss)}</strong><p>Diferencia RP − EEV ({usd(stochData.summary.expected_value_eev)})</p></div></article>
+                <article><span className="resource-metric-icon"><ShieldAlert size={19} /></span><div><small>Percentil 5 del margen (Monte Carlo)</small><strong>{usd(stochData.monte_carlo.p5)}</strong><p>Media {usd(stochData.monte_carlo.mean)} · Probabilidad de margen positivo {num(stochData.monte_carlo.prob_positive_margin_pct)} %</p></div></article>
+              </section>
+              <section className="optimization-panel">
+                <h2>Validación y faltantes</h2>
+                <p>El 05B carga la penalización de {usd(stochData.method.contract_shortage_penalty_usd_per_m)} por metro contractual incumplido y reconoce el ingreso de lo entregado. El 05 exige el cumplimiento total.</p>
+                <p>Monte Carlo · {num(stochData.monte_carlo.expected_contract_shortage)} m contractuales incumplidos y {num(stochData.monte_carlo.expected_optional_unmet)} m opcionales sin atender en promedio.</p>
+                {stochData.scenarios.some(row => row.rp_shortage_units > 0) && <p role="status">El plan RP tiene incumplimientos en al menos un escenario.</p>}
+                {!stochData.method.value_comparison.consistent && <p role="status">WS ≥ RP ≥ EEV presenta una diferencia fuera de la tolerancia de {usd(stochData.method.value_comparison.tolerance_usd)}.</p>}
+                {!stochData.method.value_comparison.solves_optimal_within_tolerance && <p>EVPI y VSS se calcularon con al menos una solución sin máximo certificado.</p>}
+                {stochData.analysis_id && <button className="secondary-action" type="button" onClick={() => downloadStochasticEvidence(stochData.analysis_id!)}>Descargar resultados y datos de este análisis</button>}
               </section>
 
               <section className="optimization-results-grid" style={{ marginTop: 14 }}>
@@ -631,7 +677,7 @@ export function BeforeAfterStochasticModule({ onNavigate }: { onNavigate?: (id: 
                         <YAxis tick={{ fontSize: 12 }} />
                         <Tooltip formatter={(val) => usd(val as number)} />
                         <Legend wrapperStyle={{ fontSize: "12px" }} />
-                        <Bar dataKey="wait_and_see_margin" name="Wait-and-See (Óptimo individual)" fill="#0f62fe" radius={[4, 4, 0, 0]} />
+                        <Bar dataKey="wait_and_see_margin" name="Wait-and-See (escenario conocido)" fill="#0f62fe" radius={[4, 4, 0, 0]} />
                         <Bar dataKey="stochastic_rp_margin" name="Plan Estocástico (RP)" fill="#0d9488" radius={[4, 4, 0, 0]} />
                         <Line type="monotone" dataKey="eev_margin" name="Demanda Promedio (EEV)" stroke="#d97706" strokeWidth={2.5} dot={{ r: 4 }} />
                       </ComposedChart>
@@ -664,7 +710,7 @@ export function BeforeAfterStochasticModule({ onNavigate }: { onNavigate?: (id: 
 
               <section className="optimization-panel">
                 <div className="optimization-panel-heading"><div><p className="eyebrow">Teoría de decisiones bajo incertidumbre</p><h2>Matriz de decisión (6 criterios clásicos)</h2></div><span>α = {stochData.hurwicz_alpha.toFixed(2)}</span></div>
-                <p>Compara 5 políticas concretas de producción evaluadas con recurso exacto sobre todos los escenarios del dataset.</p>
+                <p>Compara cinco políticas de producción a partir de sus resultados evaluados en los escenarios del dataset.</p>
                 <div className="resource-table optimization-table" style={{ marginTop: 12 }}>
                   <table>
                     <thead>

@@ -3,7 +3,7 @@
 import { ModuleRecovery } from "./ModuleRecovery";
 import { authenticatedFetch } from "../lib/api";
 import { useAuth } from "../lib/auth-context";
-import { MAINTENANCE_PROFILES } from "../lib/operational-assumptions";
+import { CHANGEOVER_TIME_IMPROVED, MAINTENANCE_PROFILES, SETUP_COST_PER_LOT } from "../lib/operational-assumptions";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -81,11 +81,13 @@ export function ProductionOptimizationModule({ onNavigate }: { onNavigate?: (id:
   const [selectedTerm, setSelectedTerm] = useState("");
   const [enforceMinLot, setEnforceMinLot] = useState(true);
   const [minLotMultiplierPct, setMinLotMultiplierPct] = useState("100");
-  const [maintenanceMode, setMaintenanceMode] = useState<MaintenanceMode>("none");
+  const [maintenanceMode, setMaintenanceMode] = useState<MaintenanceMode>("predictive");
   const [downtimePct, setDowntimePct] = useState("0");
   const [maintenanceCostPerMachine, setMaintenanceCostPerMachine] = useState("0");
-  const [changeoverTimePerLot, setChangeoverTimePerLot] = useState("0");
-  const [setupCostPerLot, setSetupCostPerLot] = useState("0");
+  const [changeoverTimePerLot, setChangeoverTimePerLot] = useState(String(CHANGEOVER_TIME_IMPROVED));
+  const [setupCostPerLot, setSetupCostPerLot] = useState(String(SETUP_COST_PER_LOT));
+  const [stockoutPenalty, setStockoutPenalty] = useState("0");
+  const [minOptionalService, setMinOptionalService] = useState("0");
   const [isLoading, setIsLoading] = useState(true);
   const [isStarting, setIsStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -192,6 +194,7 @@ export function ProductionOptimizationModule({ onNavigate }: { onNavigate?: (id:
           contract_code: term.contract_code,
           flexibility: term.flexibility,
           objective_mode: "maximize_margin",
+          validate_schedule: true,
           enforce_min_lot: enforceMinLot,
           min_lot_multiplier: Math.max(0, Math.min(5, (Number(minLotMultiplierPct) || 100) / 100)),
           maintenance_mode: maintenanceMode,
@@ -199,6 +202,8 @@ export function ProductionOptimizationModule({ onNavigate }: { onNavigate?: (id:
           maintenance_cost_per_machine: Math.max(0, Number(maintenanceCostPerMachine) || 0),
           changeover_time_per_lot: Math.max(0, Number(changeoverTimePerLot) || 0),
           setup_cost_per_lot: Math.max(0, Number(setupCostPerLot) || 0),
+          stockout_penalty: Math.max(0, Math.min(10000, Number(stockoutPenalty) || 0)),
+          min_optional_service_pct: Math.max(0, Math.min(100, Number(minOptionalService) || 0)),
         }),
       });
       const payload = await response.json();
@@ -320,7 +325,7 @@ export function ProductionOptimizationModule({ onNavigate }: { onNavigate?: (id:
               </label>
 
               <details className="opt-advanced-panel">
-                <summary>Parámetros operativos opcionales (Mantenimiento y Tiempo de cambio)</summary>
+                <summary>Parámetros de operación y ventas opcionales</summary>
                 <div className="opt-advanced-grid">
                   <label>
                     Estrategia de mantenimiento
@@ -340,13 +345,15 @@ export function ProductionOptimizationModule({ onNavigate }: { onNavigate?: (id:
                     <input type="number" min="0" step="50" value={maintenanceCostPerMachine} onChange={(e) => setMaintenanceCostPerMachine(e.target.value)} />
                   </label>
                   <label>
-                    Tiempo de cambio por lote (s)
+                    Tiempo por cambio de formato (s)
                     <input type="number" min="0" step="100" value={changeoverTimePerLot} onChange={(e) => setChangeoverTimePerLot(e.target.value)} />
                   </label>
                   <label>
-                    Costo setup / lote (USD)
+                    Costo por cambio de formato (USD)
                     <input type="number" min="0" step="10" value={setupCostPerLot} onChange={(e) => setSetupCostPerLot(e.target.value)} />
                   </label>
+                  <label>Penalización por demanda opcional sin atender (USD/m)<input type="number" min="0" max="10000" step="0.01" value={stockoutPenalty} onChange={(e) => setStockoutPenalty(e.target.value)} /></label>
+                  <label>Servicio mínimo global de demanda opcional (%)<input type="number" min="0" max="100" step="0.1" value={minOptionalService} onChange={(e) => setMinOptionalService(e.target.value)} /></label>
                 </div>
               </details>
 
@@ -355,7 +362,7 @@ export function ProductionOptimizationModule({ onNavigate }: { onNavigate?: (id:
                 {isWorking ? "Optimizando…" : "Ejecutar optimización"}
               </button>
               <p className="optimization-control-help">
-                El escenario representa una posible demanda. La condición define el descuento del contrato; los pedidos acordados siguen siendo obligatorios.
+                El plan debe cubrir los contratos y terminar cada mes dentro de 210 h con las condiciones operativas seleccionadas.
               </p>
             </div>
           </section>
@@ -367,7 +374,7 @@ export function ProductionOptimizationModule({ onNavigate }: { onNavigate?: (id:
                 <h2>Resultado del plan seleccionado</h2>
                 <p>Los resultados corresponden a la ejecución guardada, aunque cambies las condiciones de arriba.</p>
               </div>
-              <RunStatus run={run} />
+              <div role="status"><RunStatus run={run} /></div>
               <p className="optimization-run-context">
                 Escenario {run.scenario} · Contrato {run.contract_code} · Flexibilidad {percent(numeric(run.flexibility) * 100)}
                 {summary.maintenance_mode && summary.maintenance_mode !== "none" ? ` · Mantenimiento ${String(summary.maintenance_mode)}` : ""}
@@ -488,8 +495,10 @@ export function ProductionOptimizationModule({ onNavigate }: { onNavigate?: (id:
                   <CostRow label="Inventario" value={summary.holding_cost} />
                   {numeric(summary.setup_cost) > 0 && <CostRow label="Setup / Cambios" value={summary.setup_cost} />}
                   {numeric(summary.maintenance_cost) > 0 && <CostRow label="Mantenimiento" value={summary.maintenance_cost} />}
-                  {numeric(summary.stockout_opportunity_cost) > 0 && <CostRow label="Costo oportunidad stockout (info)" value={summary.stockout_opportunity_cost} />}
-                  <div className="cost-total"><span>Margen resultante</span><strong>{usd(summary.modeled_margin)}</strong></div>
+                  <div className="cost-total"><span>Margen operativo modelado</span><strong>{usd(summary.modeled_margin)}</strong></div>
+                  <CostRow label="Penalización de demanda opcional" value={summary.stockout_penalty_cost} />
+                  <div className="cost-total"><span>Objetivo penalizado</span><strong>{usd(run.objective_value)}</strong></div>
+                  {numeric(summary.stockout_opportunity_cost) > 0 && <p>Costo de oportunidad informativo {usd(summary.stockout_opportunity_cost)}</p>}
                 </article>
               </section>
 
@@ -548,9 +557,17 @@ function OptimizationMetric({ icon, label, value, detail }: { icon: React.ReactN
 
 function RunStatus({ run }: { run: OptimizationRunDetail }) {
   const working = ["queued", "running"].includes(run.status);
-  if (run.status === "succeeded") return <section className="optimization-run-state success"><CheckCircle2 size={20} /><div><strong>{run.input_snapshot.plan_type === "contract_only" ? "Referencia de solo contratos guardada" : "Solución óptima guardada"}</strong><p>HiGHS {run.solver_version} · objetivo {usd(run.objective_value)} · finalizada {run.finished_at ? date(run.finished_at) : "—"}</p></div><span>Óptimo</span></section>;
+  if (run.status === "succeeded") {
+    const schedule = run.input_snapshot.production_schedule;
+    const feasibleOnly = run.solver_status === "schedule_feasible";
+    const title = schedule
+      ? feasibleOnly ? "Plan viable verificado en el 3D" : "Plan óptimo verificado en el 3D"
+      : run.input_snapshot.plan_type === "contract_only" ? "Referencia de solo contratos guardada" : "Plan mensual guardado";
+    return <section className="optimization-run-state success"><CheckCircle2 size={20} /><div><strong>{title}</strong><p>Objetivo {usd(run.objective_value)}{schedule ? ` · ${schedule.length} meses validados` : ` · HiGHS ${run.solver_version}`}{feasibleOnly && run.result_summary.schedule_gap_usd != null ? ` · distancia a la cota superior ${usd(run.result_summary.schedule_gap_usd)}` : ""}</p></div><span>{feasibleOnly ? "Máximo sin certificar" : schedule ? "Óptimo" : "Modelo mensual"}</span></section>;
+  }
   if (run.status === "failed") return <section className="optimization-run-state failed"><AlertTriangle size={20} /><div><strong>La ejecución no pudo completarse</strong><p>{run.error_message ?? "El solver no produjo una solución."}</p></div><span>{run.error_code ?? "Error"}</span></section>;
-  return <section className="optimization-run-state working"><RefreshCw size={20} className={working ? "is-spinning" : ""} /><div><strong>{run.phase === "solving" ? "Calculando el plan" : "Preparando la optimización"}</strong><p>El cálculo continúa en segundo plano. Puedes navegar y volver a este módulo.</p></div><span>{statusLabel(run.status)}</span></section>;
+  const phase = { solving: "Calculando el plan", validating_schedule: "Comprobando las secuencias en el 3D", resolving_schedule: "Recalculando las cantidades y los meses" }[run.phase] ?? "Preparando la optimización";
+  return <section className="optimization-run-state working"><RefreshCw size={20} className={working ? "is-spinning" : ""} /><div><strong>{phase}</strong><p>El cálculo continúa en segundo plano. Puedes navegar y volver a este módulo.</p></div><span>{statusLabel(run.status)}</span></section>;
 }
 
 function CostRow({ label, value, positive = false }: { label: string; value: OptimizationNumeric | string | null | undefined; positive?: boolean }) {

@@ -2,7 +2,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field
 from app.api.deps import get_current_user, require_admin
-from app.services.kusky_config import get_assistant_config_status, save_assistant_config, test_gemini_connection
+from app.services.kusky_config import get_assistant_config_status, save_assistant_config, test_openrouter_connection
 from app.services.kusky_rag import get_static_and_codebase_chunks
 from app.services.project_units import get_project_units
 
@@ -48,5 +48,5 @@ def update_assistant_config(request: AssistantConfigRequest) -> dict[str, Any]:
 
 
 @router.post("/assistant/test", dependencies=[Depends(require_admin)])
-def verify_assistant_gemini() -> dict[str, Any]:
-    return test_gemini_connection()
+def verify_assistant_connection() -> dict[str, Any]:
+    return test_openrouter_connection()

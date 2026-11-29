@@ -30,8 +30,8 @@ services:
 
   api:
     build:
-      context: ./apps/backend
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: apps/backend/Dockerfile
     container_name: optifactory-api
     restart: always
     command: ["api"]
@@ -49,7 +49,7 @@ services:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
-      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-~openai/gpt-luna-latest}
+      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-openai/gpt-6-luna}
       APP_ENV: production
       # Auth / JWT
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-change_me_super_secret_key_at_least_32_chars_long}
@@ -72,8 +72,8 @@ services:
 
   worker:
     build:
-      context: ./apps/backend
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: apps/backend/Dockerfile
     container_name: optifactory-worker
     restart: always
     command: ["worker"]

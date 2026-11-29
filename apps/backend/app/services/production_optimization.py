@@ -6,13 +6,14 @@ from decimal import Decimal
 from hashlib import sha256
 from pathlib import Path
 import json
+from math import isfinite
 
 import pyomo
 from typing import Any
 from uuid import UUID
 
 import highspy
-from pyomo.environ import Binary, ConcreteModel, Constraint, NonNegativeReals, Objective, Set, SolverFactory, Var, maximize, value
+from pyomo.environ import Binary, ConcreteModel, Constraint, ConstraintList, NonNegativeReals, Objective, Set, SolverFactory, Var, maximize, value
 from pyomo.opt import TerminationCondition
 from pyomo.contrib.solver.common.util import NoFeasibleSolutionError
 from sqlalchemy import delete, select
@@ -22,8 +23,11 @@ from app.models import domain
 from app.models.etl import Dataset, DatasetImport
 from app.models.optimization import OptimizationMachinePlan, OptimizationMarketSale, OptimizationProductPlan, OptimizationRun
 from app.services.datasets import get_active_dataset
+from app.services.lp_sensitivity import analyze_relaxation
 from app.services.operational_assumptions import MAINTENANCE_PROFILES
+from app.services.production_scheduling import ProductionSchedulingError, evaluate_schedules, load_scheduling_inputs, scheduling_window
 from app.services.project_units import get_project_units
+from app.services.solver_diagnostics import OptimizationSolveError, solution_residuals
 
 
 ZERO = Decimal("0")
@@ -36,12 +40,6 @@ MAINTENANCE_MODE_DEFAULTS: dict[str, tuple[Decimal, Decimal]] = {
 
 class OptimizationInputError(ValueError):
     pass
-
-
-class OptimizationSolveError(RuntimeError):
-    def __init__(self, message: str, code: str = "SOLVER_ERROR") -> None:
-        super().__init__(message)
-        self.code = code
 
 
 def _decimal(value_: float | int | Decimal) -> Decimal:
@@ -142,6 +140,7 @@ def create_optimization_run(
     setup_cost_per_lot: Decimal = ZERO,
     stockout_penalty: Decimal = ZERO,
     min_optional_service_pct: Decimal = ZERO,
+    validate_schedule: bool = False,
 ) -> OptimizationRun:
     dataset, dataset_import = get_active_dataset(db)
     scenario_exists = db.scalar(
@@ -195,6 +194,7 @@ def create_optimization_run(
             "capacity_policy": "first_period_constant_per_machine",
             "capacity_policy_note": "Capacidad regular y extraordinaria del primer periodo aplicada en todos los periodos; supuesto del proyecto.",
             "model_options": {
+                "validate_schedule": validate_schedule,
                 "objective_mode": objective_mode,
                 "enforce_min_lot": enforce_min_lot,
                 "min_lot_multiplier": str(min_lot_multiplier),
@@ -404,11 +404,13 @@ def create_contract_only_reference(db: Session, source_run_id: UUID) -> Optimiza
     source = db.get(OptimizationRun, source_run_id)
     if source is None or source.status != "succeeded":
         raise OptimizationInputError("Selecciona una optimización completada para crear la referencia.")
-    snapshot = source.input_snapshot or {}
+    snapshot = dict(source.input_snapshot or {})
     if snapshot.get("plan_type") not in ("optimized", "experiment") or not snapshot.get("model_data"):
         raise OptimizationInputError("Esta ejecución no tiene una instantánea completa; vuelve a optimizar antes de comparar.")
     if snapshot.get("model_code_sha256") != _model_code_hash() or source.solver_version != highspy.Highs().version() or snapshot.get("pyomo_version") != pyomo.__version__:
         raise OptimizationInputError("El código del modelo o la versión del solver cambiaron; vuelve a optimizar antes de comparar.")
+    for field in ("production_schedule", "production_activations", "machine_workload", "lp_sensitivity"):
+        snapshot.pop(field, None)
     reference = OptimizationRun(dataset_id=source.dataset_id, scenario=source.scenario,
                                 contract_code=source.contract_code, flexibility=source.flexibility,
                                 status="queued", phase="queued", input_snapshot={
@@ -421,7 +423,8 @@ def create_contract_only_reference(db: Session, source_run_id: UUID) -> Optimiza
     return reference
 
 
-def create_parameter_experiment(db: Session, source_run_id: UUID, factors: dict[str, Decimal]) -> OptimizationRun:
+def create_parameter_experiment(db: Session, source_run_id: UUID, factors: dict[str, Decimal], *,
+                                capacity_machine_code: str | None = None, capacity_period: int | None = None) -> OptimizationRun:
     """Create an independently versioned what-if run from a solved input snapshot."""
     source = db.get(OptimizationRun, source_run_id)
     snapshot = dict(source.input_snapshot or {}) if source else {}
@@ -434,11 +437,18 @@ def create_parameter_experiment(db: Session, source_run_id: UUID, factors: dict[
     if digest != snapshot.get("model_data_sha256"):
         raise OptimizationInputError("La instantánea de entrada no coincide con su huella.")
     expected = {"regular_capacity_factor", "overtime_capacity_factor", "price_factor", "product_cost_factor", "machine_cost_factor", "holding_cost_factor"}
-    if set(factors) != expected or any(not factor.is_finite() or factor < 0 or factor > 3 for factor in factors.values()):
+    demand_factors = {"contract_demand_factor": Decimal(1), "non_contract_demand_factor": Decimal(1)}
+    if not expected <= factors.keys() <= expected | demand_factors.keys() or any(not factor.is_finite() or factor < 0 or factor > 3 for factor in factors.values()):
         raise OptimizationInputError("Los factores deben estar entre 0 y 3.")
+    factors = {**demand_factors, **factors}
     data = _decode_model_data(encoded)
-    data["capacities"] = {key: (regular * factors["regular_capacity_factor"], extra * factors["overtime_capacity_factor"])
-                          for key, (regular, extra) in data["capacities"].items()}
+    if capacity_machine_code is not None and capacity_machine_code not in data["machines"]:
+        raise OptimizationInputError("La máquina seleccionada no existe en la corrida de origen.")
+    if capacity_period is not None and capacity_period not in data["periods"]:
+        raise OptimizationInputError("El periodo seleccionado no existe en la corrida de origen.")
+    for (machine, period), (regular, extra) in data["capacities"].items():
+        if (capacity_machine_code is None or machine == capacity_machine_code) and (capacity_period is None or period == capacity_period):
+            data["capacities"][(machine, period)] = (regular * factors["regular_capacity_factor"], extra * factors["overtime_capacity_factor"])
     for row in data["product_data"].values():
         row["cost"] *= factors["product_cost_factor"]
     data["machine_costs"] = {key: (cost * factors["machine_cost_factor"], increment)
@@ -446,13 +456,19 @@ def create_parameter_experiment(db: Session, source_run_id: UUID, factors: dict[
     data["holding_cost"] *= factors["holding_cost_factor"]
     for row in data["non_contract"].values():
         row["price"] *= factors["price_factor"]
-    data["contract_revenue"] = {key: revenue * factors["price_factor"] for key, revenue in data["contract_revenue"].items()}
+        row["demand"] *= factors["non_contract_demand_factor"]
+    data["contract_revenue"] = {key: revenue * factors["price_factor"] * factors["contract_demand_factor"]
+                                for key, revenue in data["contract_revenue"].items()}
+    data["contract_demand"] = {key: meters * factors["contract_demand_factor"] for key, meters in data["contract_demand"].items()}
     modified = _encode_model_data(data)
     snapshot.update({"plan_type": "experiment", "experiment_source_run_id": str(source.id),
                      "experiment_factors": {key: str(value) for key, value in factors.items()},
+                     "experiment_capacity_scope": {"machine_code": capacity_machine_code, "period": capacity_period},
                      "model_data": modified,
                      "model_data_sha256": sha256(json.dumps(modified, sort_keys=True, separators=(",", ":")).encode()).hexdigest()})
     snapshot.pop("reference_for_run_id", None)
+    for field in ("production_schedule", "production_activations", "machine_workload", "lp_sensitivity"):
+        snapshot.pop(field, None)
     run = OptimizationRun(dataset_id=source.dataset_id, scenario=source.scenario, contract_code=source.contract_code,
                           flexibility=source.flexibility, status="queued", phase="queued", input_snapshot=snapshot,
                           result_summary={"plan_type": "experiment", "experiment_source_run_id": str(source.id)})
@@ -514,6 +530,7 @@ def execute_optimization_run(db: Session, run_id: UUID) -> OptimizationRun:
     holding_cost: Decimal = data["holding_cost"]
 
     model_options = dict(snapshot.get("model_options") or {})
+    validate_schedule = bool(model_options.get("validate_schedule", False))
     objective_mode = str(model_options.get("objective_mode", "maximize_margin"))
     enforce_min_lot = bool(model_options.get("enforce_min_lot", True))
     min_lot_multiplier = Decimal(str(model_options.get("min_lot_multiplier", "1")))
@@ -533,7 +550,7 @@ def execute_optimization_run(db: Session, run_id: UUID) -> OptimizationRun:
         effective_downtime_pct = raw_downtime_pct
         effective_maint_cost = raw_maint_cost
 
-    if effective_downtime_pct > ZERO:
+    if effective_downtime_pct > ZERO and not validate_schedule:
         capacity_factor = Decimal("1") - (effective_downtime_pct / Decimal("100"))
         effective_capacities = {
             key: (reg * capacity_factor, ovt * capacity_factor)
@@ -542,7 +559,8 @@ def execute_optimization_run(db: Session, run_id: UUID) -> OptimizationRun:
     else:
         effective_capacities = capacities
 
-    changeover_f = _float(changeover_time_per_lot)
+    # Legacy runs reserve preparation per activation. Integrated runs bound the required transitions separately.
+    changeover_f = 0.0 if validate_schedule else _float(changeover_time_per_lot)
     production_upper: dict[tuple[str, int], float] = {}
     for product in products:
         required_machines = [machine for machine in machines if (product, machine) in operation_times]
@@ -571,6 +589,12 @@ def execute_optimization_run(db: Session, run_id: UUID) -> OptimizationRun:
             model.non_contract_sales[key].fix(0)
     model.regular_used = Var(model.M, model.T, domain=NonNegativeReals)
     model.overtime_used = Var(model.M, model.T, domain=NonNegativeReals)
+    routed_products = {machine: [product for product in products if (product, machine) in operation_times] for machine in machines}
+    bound_switches = validate_schedule and (changeover_time_per_lot > ZERO or setup_cost_per_lot > ZERO)
+    if bound_switches:
+        model.minimum_switches = Var(model.M, model.T, domain=NonNegativeReals)
+        model.switch_lower_bound = Constraint(model.M, model.T, rule=lambda model_, machine, period:
+            model_.minimum_switches[machine, period] >= sum(model_.lot_active[p, period] for p in routed_products[machine]) - 1)
 
     previous_period = {period: periods[index - 1] if index else None for index, period in enumerate(periods)}
     nc_by_product_period: dict[tuple[str, int], list[tuple[str, str, int]]] = defaultdict(list)
@@ -604,9 +628,10 @@ def execute_optimization_run(db: Session, run_id: UUID) -> OptimizationRun:
         load = sum(
             model_.production[product, period] * _float(operation_times[(product, machine)])
             + (model_.lot_active[product, period] * changeover_f if changeover_f > 0 else 0)
-            for product in products
-            if (product, machine) in operation_times
+            for product in routed_products[machine]
         )
+        if bound_switches:
+            load += model_.minimum_switches[machine, period] * _float(changeover_time_per_lot)
         return load == model_.regular_used[machine, period] + model_.overtime_used[machine, period]
 
     model.machine_balance = Constraint(model.M, model.T, rule=machine_balance_rule)
@@ -619,8 +644,10 @@ def execute_optimization_run(db: Session, run_id: UUID) -> OptimizationRun:
     regular_machine_cost_expression = sum(model.regular_used[machine, period] * _float(machine_costs[machine][0]) for machine in machines for period in periods)
     overtime_machine_cost_expression = sum(model.overtime_used[machine, period] * _float(machine_costs[machine][0] * (Decimal("1") + machine_costs[machine][1])) for machine in machines for period in periods)
     holding_cost_expression = sum(model.inventory[product, period] * _float(holding_cost) for product in products for period in periods)
-    setup_cost_f = _float(setup_cost_per_lot)
+    setup_cost_f = 0.0 if validate_schedule else _float(setup_cost_per_lot)
     setup_cost_expression = sum(model.lot_active[product, period] * setup_cost_f for product in products for period in periods) if setup_cost_f > 0 else 0
+    if bound_switches:
+        setup_cost_expression = _float(setup_cost_per_lot) * sum(model.minimum_switches.values())
     fixed_maintenance_cost = Decimal(len(machines)) * effective_maint_cost
     fixed_maintenance_cost_f = _float(fixed_maintenance_cost) if fixed_maintenance_cost > ZERO else 0
     stockout_penalty_f = _float(stockout_penalty)
@@ -640,34 +667,106 @@ def execute_optimization_run(db: Session, run_id: UUID) -> OptimizationRun:
     solver = SolverFactory("highs")
     solver.options["time_limit"] = 120
     solver.options["mip_rel_gap"] = 0.000001
-    try:
-        results = solver.solve(model, tee=False)
-    except NoFeasibleSolutionError:
-        # HiGHS cannot load a solution when none exists. Re-run without loading
-        # to distinguish proven infeasibility from a time limit or other stop.
-        results = solver.solve(model, tee=False, load_solutions=False)
-    termination = results.solver.termination_condition
-    if termination != TerminationCondition.optimal:
-        code = "MODEL_INFEASIBLE" if termination == TerminationCondition.infeasible else "SOLVER_NOT_OPTIMAL"
-        raise OptimizationSolveError(f"HiGHS terminó con estado {termination}.", code=code)
+    schedules = []
+    schedule_usage = {}
+    upper_bound = None
+    attempts = (1.0, 0.98, 0.94, 0.88, 0.78, 0.65) if validate_schedule else (1.0,)
+    failed_periods = set()
+    best_schedule = None
+    best_score = float("-inf")
+    extra_attempt_after_success = False
+    if validate_schedule:
+        window = scheduling_window(maintenance_mode, float(effective_downtime_pct))
+        load_limits = {key: min(window, _float(sum(capacity))) for key, capacity in effective_capacities.items()}
+        model.window_load = Constraint(model.M, model.T, rule=lambda model_, machine, period:
+            model_.regular_used[machine, period] + model_.overtime_used[machine, period] <= load_limits[(machine, period)])
+        try:
+            if "scheduling_inputs" not in snapshot:
+                snapshot["scheduling_inputs"] = load_scheduling_inputs(db, run.dataset_id, data)
+                run.input_snapshot = dict(snapshot)
+                db.commit()
+        except ProductionSchedulingError as error:
+            raise OptimizationSolveError(str(error), code="INVALID_SCHEDULING_INPUT") from error
+        model.schedule_capacity = ConstraintList()
+
+    for attempt, factor in enumerate(attempts):
+        if attempt:
+            run.phase = "resolving_schedule"
+            db.commit()
+            solver.options["time_limit"] = 20
+            for period in sorted(failed_periods):
+                for machine in machines:
+                    model.schedule_capacity.add(model.regular_used[machine, period] + model.overtime_used[machine, period]
+                                                <= factor * load_limits[(machine, period)])
+        loaded = True
+        try:
+            results = solver.solve(model, tee=False)
+        except NoFeasibleSolutionError:
+            loaded = False
+            results = solver.solve(model, tee=False, load_solutions=False)
+        termination = results.solver.termination_condition
+        has_incumbent = (validate_schedule and loaded and termination in (TerminationCondition.feasible, TerminationCondition.maxTimeLimit)
+                         and value(model.objective, exception=False) is not None)
+        if termination != TerminationCondition.optimal and not has_incumbent:
+            if attempt:
+                break
+            code = "MODEL_INFEASIBLE" if termination == TerminationCondition.infeasible else "SOLVER_NOT_OPTIMAL"
+            raise OptimizationSolveError(f"HiGHS terminó con estado {termination}.", code=code)
+        if not validate_schedule:
+            break
+        if not attempt:
+            bound = results.problem.upper_bound
+            if bound is not None and isfinite(bound):
+                upper_bound = max(float(bound), value(model.objective))
+        run.phase = "validating_schedule"
+        db.commit()
+        try:
+            schedules = evaluate_schedules(snapshot["scheduling_inputs"], {
+                period: {product: float(_decimal(value(model.production[product, period]))) for product in products}
+                for period in periods
+            }, effective_capacities, machine_costs, changeover=float(changeover_time_per_lot),
+                setup_cost=float(setup_cost_per_lot), maintenance_mode=maintenance_mode,
+                downtime_pct=float(effective_downtime_pct))
+        except ProductionSchedulingError as error:
+            raise OptimizationSolveError(str(error), code="SCHEDULE_ENGINE_ERROR") from error
+        failed_periods = {month["period"] for month in schedules if month.get("failed")}
+        if failed_periods:
+            if extra_attempt_after_success:
+                break
+            continue
+
+        score = (value(model.objective) + value(regular_machine_cost_expression) + value(overtime_machine_cost_expression)
+                 + value(setup_cost_expression) - sum(month["cost"] for month in schedules))
+        if score > best_score:
+            best_score = score
+            best_schedule = (schedules, [(variable, value(variable)) for variable in model.component_data_objects(Var, active=True)])
+        if extra_attempt_after_success or (upper_bound is not None and upper_bound - best_score <= 0.005):
+            break
+        # Try one alternative with more headroom in months where overtime or changeovers affect the objective.
+        failed_periods = {month["period"] for month in schedules if month["setupCost"] or
+                          any(usage["overtime"] > 0 for usage in month["usage"].values())}
+        if not failed_periods:
+            break
+        extra_attempt_after_success = True
+
+    if validate_schedule and best_schedule is None:
+        months = ", ".join(str(period) for period in sorted(failed_periods))
+        raise OptimizationSolveError(
+            f"La búsqueda no encontró una secuencia dentro de la ventana operativa para los meses {months}. "
+            "Revisa las rutas, los lotes y la disponibilidad. El resultado todavía no demuestra inviabilidad.",
+            code="SCHEDULE_NOT_FOUND",
+        )
+    if best_schedule is not None:
+        schedules, solution = best_schedule
+        for variable, solved_value in solution:
+            variable.set_value(solved_value, skip_validation=True)
+        model.schedule_capacity.deactivate()
+        schedule_usage = {month["period"]: month["usage"] for month in schedules}
 
     # Check the solved equations and variable bounds before persisting a result.
-    max_violation = 0.0
-    for constraint in model.component_data_objects(Constraint, active=True):
-        body = value(constraint.body)
-        if constraint.lower is not None:
-            max_violation = max(max_violation, value(constraint.lower) - body)
-        if constraint.upper is not None:
-            max_violation = max(max_violation, body - value(constraint.upper))
-    for variable in model.component_data_objects(Var, active=True):
-        solution = value(variable)
-        if variable.lb is not None:
-            max_violation = max(max_violation, variable.lb - solution)
-        if variable.ub is not None:
-            max_violation = max(max_violation, solution - variable.ub)
-        if variable.is_binary() or variable.is_integer():
-            max_violation = max(max_violation, abs(solution - round(solution)))
-    if max_violation > 0.001:
+    residuals, normalized_residuals = solution_residuals(model)
+    max_violation = max(residuals.values(), default=0.0)
+    if max_violation > 0.001 or max(normalized_residuals.values(), default=0.0) > 1:
         raise OptimizationSolveError(f"La solución incumple una restricción: residuo máximo {max_violation}.", code="INVALID_SOLUTION")
 
     db.execute(delete(OptimizationMarketSale).where(OptimizationMarketSale.run_id == run.id))
@@ -737,12 +836,27 @@ def execute_optimization_run(db: Session, run_id: UUID) -> OptimizationRun:
                 )
             )
 
+    machine_workload = []
+    production_activations = {(p, t): int(round(value(model.lot_active[p, t]))) for p in products for t in periods}
     for machine in machines:
         regular_rate, incremental_rate = machine_costs[machine]
         for period in periods:
             regular_capacity, overtime_capacity = effective_capacities[(machine, period)]
-            regular_used = _decimal(value(model.regular_used[machine, period]))
-            overtime_used = _decimal(value(model.overtime_used[machine, period]))
+            if validate_schedule:
+                usage = schedule_usage[period].get(machine, {})
+                regular_used = _decimal(usage.get("regular", 0))
+                overtime_used = _decimal(usage.get("overtime", 0))
+            else:
+                regular_used = _decimal(value(model.regular_used[machine, period]))
+                overtime_used = _decimal(value(model.overtime_used[machine, period]))
+            processing = sum((_decimal(value(model.production[p, period])) * operation_times[(p, machine)]
+                              for p in routed_products[machine]), ZERO)
+            setup_time = (_decimal(usage.get("changeover", 0)) if validate_schedule else
+                          changeover_time_per_lot * sum(production_activations[p, period] for p in routed_products[machine]))
+            if abs(regular_used + overtime_used - processing - setup_time) > Decimal("0.001"):
+                raise OptimizationSolveError("La carga guardada no cuadra con proceso y cambios de formato.", code="INVALID_WORKLOAD")
+            machine_workload.append({"machine_code": machine, "period": period, "processing_seconds": str(_decimal(processing)),
+                                     "setup_seconds": str(_decimal(setup_time))})
             combined_capacity = regular_capacity + overtime_capacity
             utilization = _decimal((regular_used + overtime_used) / combined_capacity * Decimal("100")) if combined_capacity else ZERO
             regular_cost = _decimal(regular_used * regular_rate)
@@ -764,7 +878,7 @@ def execute_optimization_run(db: Session, run_id: UUID) -> OptimizationRun:
                 )
             )
 
-    raw_active_lots = sum(int(round(value(model.lot_active[product, period]))) for product in products for period in periods)
+    raw_active_lots = sum(production_activations.values())
     active_lots_count = (
         raw_active_lots
         if (setup_cost_per_lot > ZERO or changeover_time_per_lot > ZERO)
@@ -772,6 +886,9 @@ def execute_optimization_run(db: Session, run_id: UUID) -> OptimizationRun:
     )
     total_setup_cost = _decimal(Decimal(raw_active_lots) * setup_cost_per_lot)
     total_maintenance_cost = _decimal(fixed_maintenance_cost)
+    if validate_schedule:
+        total_setup_cost = _decimal(sum(month["setupCost"] for month in schedules))
+        total_maintenance_cost += _decimal(sum(month["repairCost"] for month in schedules))
     total_stockout_penalty_cost = _decimal(
         sum((row.available_demand - row.accepted_sales) * stockout_penalty for row in market_sale_rows)
     )
@@ -812,7 +929,7 @@ def execute_optimization_run(db: Session, run_id: UUID) -> OptimizationRun:
     run.phase = "completed"
     run.solver_version = highspy.Highs().version()
     run.solver_status = str(termination)
-    run.objective_value = _decimal(value(model.objective))
+    run.objective_value = _decimal(modeled_margin - total_stockout_penalty_cost if validate_schedule else value(model.objective))
     run.result_summary = {
         "currency": "USD",
         "plan_type": snapshot.get("plan_type", "optimized"),
@@ -837,6 +954,7 @@ def execute_optimization_run(db: Session, run_id: UUID) -> OptimizationRun:
         "max_machine_utilization_pct": _float(_decimal(max_machine_utilization)),
         "contract_fulfillment_pct": 100.0,
         "objective_mode": objective_mode,
+        "objective_value": float(run.objective_value),
         "maintenance_mode": maintenance_mode,
         "downtime_pct_applied": _float(_decimal(effective_downtime_pct)),
         "active_lots_count": active_lots_count,
@@ -849,6 +967,31 @@ def execute_optimization_run(db: Session, run_id: UUID) -> OptimizationRun:
         "overstock_units": _float(_decimal(overstock_units)),
         "overstock_carrying_cost": _float(_decimal(overstock_carrying_cost)),
     }
+    snapshot["production_activations"] = [
+        {"product_code": p, "period": t, "active": active} for (p, t), active in production_activations.items()
+    ]
+    snapshot["machine_workload"] = machine_workload
+    snapshot["solver_residuals"] = {"absolute_by_family": residuals, "normalized_by_family": normalized_residuals}
+    try:
+        snapshot["lp_sensitivity"] = analyze_relaxation(model, integrated=validate_schedule)
+    except OptimizationSolveError as error:
+        snapshot["lp_sensitivity"] = {"error": str(error)}
+    run.input_snapshot = snapshot
+    if validate_schedule:
+        difference = upper_bound - float(run.objective_value) if upper_bound is not None else None
+        gap = max(0.0, difference) if difference is not None and difference >= -0.005 else None
+        certified = gap is not None and gap <= 0.005
+        run.solver_status = "schedule_optimal" if certified else "schedule_feasible"
+        run.result_summary = {**run.result_summary,
+                              "schedule_optimality_proven": certified,
+                              "schedule_upper_bound": upper_bound,
+                              "schedule_gap_usd": gap,
+                              "schedule_attempts": attempt + 1}
+        run.input_snapshot = {**snapshot, "production_schedule": [
+            {"period": month["period"], "horizon": month["horizon"], "completion": month["completion"],
+             "config": month["config"], "setup_cost": month["setupCost"]}
+            for month in schedules
+        ]}
     run.finished_at = datetime.now(timezone.utc)
     db.add_all(product_plan_rows)
     db.add_all(machine_plan_rows)

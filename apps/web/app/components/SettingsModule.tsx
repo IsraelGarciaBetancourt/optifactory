@@ -9,22 +9,14 @@ import { projectUnits, quantityLabels, timeLabels } from "../lib/project-units";
 const api = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000/api/v1";
 
 type AssistantConfigStatus = {
-  gemini_configured: boolean;
-  gemini_key_masked: string;
-  gemini_key_source: "ui" | "env" | "none";
-  gemini_model: string;
-  allowed_models: string[];
   openrouter_configured: boolean;
-  active_engine: "gemini-rag" | "openrouter-rag" | "local-rag";
-  rag_chunks_indexed: number;
-  env_gemini_present: boolean;
+  openrouter_model: string;
+  active_engine: "openrouter-rag" | "local-rag";
 };
 
 export function SettingsModule() {
   const { user } = useAuth();
   const [aiStatus, setAiStatus] = useState<AssistantConfigStatus | null>(null);
-  const [geminiKeyInput, setGeminiKeyInput] = useState("");
-  const [geminiModel, setGeminiModel] = useState("gemini-2.5-flash");
   const [aiBusy, setAiBusy] = useState(false);
   const [aiMessage, setAiMessage] = useState("");
   const [aiError, setAiError] = useState("");
@@ -32,79 +24,30 @@ export function SettingsModule() {
   useEffect(() => {
     let alive = true;
     authenticatedFetch(`${api}/settings/assistant`, { cache: "no-store" })
-      .then(async (res) => (res.ok ? ((await res.json()) as AssistantConfigStatus) : null))
-      .then((data) => {
-        if (alive && data) {
-          setAiStatus(data);
-          setGeminiModel(data.gemini_model);
-        }
+      .then(async (response) => {
+        if (!response.ok) throw new Error("No se pudo consultar la configuración de IA.");
+        return response.json() as Promise<AssistantConfigStatus>;
       })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
+      .then((data) => { if (alive) setAiStatus(data); })
+      .catch(() => { if (alive) setAiError("No se pudo consultar la configuración de IA."); });
+    return () => { alive = false; };
   }, []);
 
-  async function saveGemini(clearKey = false) {
+  async function testConnection() {
     setAiBusy(true);
     setAiError("");
     setAiMessage("");
     try {
-      const res = await authenticatedFetch(`${api}/settings/assistant`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          gemini_api_key: clearKey ? null : geminiKeyInput.trim() || null,
-          gemini_model: geminiModel,
-          clear_key: clearKey,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(typeof data.detail === "string" ? data.detail : "No se pudo guardar la clave de Gemini.");
-      }
-      setAiStatus(data as AssistantConfigStatus);
-      setGeminiKeyInput("");
-      setAiMessage(
-        clearKey
-          ? "Clave guardada eliminada. Kusky usará .env o el motor RAG local."
-          : "Configuración de Gemini + RAG guardada y activa de inmediato.",
-      );
-    } catch (err) {
-      setAiError(err instanceof Error ? err.message : "Error al guardar la API key.");
+      const response = await authenticatedFetch(`${api}/settings/assistant/test`, { method: "POST" });
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.detail || "No se pudo probar la conexión.");
+      setAiMessage(String(data.detail));
+    } catch (error) {
+      setAiError(error instanceof Error ? error.message : "No se pudo probar la conexión.");
     } finally {
       setAiBusy(false);
     }
   }
-
-  async function testGemini() {
-    setAiBusy(true);
-    setAiError("");
-    setAiMessage("");
-    try {
-      const res = await authenticatedFetch(`${api}/settings/assistant/test`, { method: "POST" });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(typeof data.detail === "string" ? data.detail : "No se pudo probar la conexión.");
-      }
-      if (data.ok) {
-        setAiMessage(String(data.detail));
-      } else {
-        setAiError(String(data.detail));
-      }
-    } catch (err) {
-      setAiError(err instanceof Error ? err.message : "No se pudo probar Gemini.");
-    } finally {
-      setAiBusy(false);
-    }
-  }
-
-  const engineLabel =
-    aiStatus?.active_engine === "gemini-rag"
-      ? `Gemini (${aiStatus.gemini_model}) + RAG`
-      : aiStatus?.active_engine === "openrouter-rag"
-        ? "OpenRouter + RAG"
-        : "RAG Local (sin API externa)";
 
   return (
     <div className="module-view">
@@ -145,106 +88,21 @@ export function SettingsModule() {
       <section className="optimization-panel" style={{ marginTop: 18 }} aria-labelledby="kusky-ai-heading">
         <div className="optimization-panel-heading">
           <div>
-            <p className="eyebrow">Kusky IA · Motor RAG sobre todo el software + Excel</p>
-            <h2 id="kusky-ai-heading" style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <KeyRound size={18} /> API de Gemini para Kusky
-            </h2>
+            <p className="eyebrow">Kusky IA</p>
+            <h2 id="kusky-ai-heading"><KeyRound size={18} aria-hidden="true" /> OpenRouter para Kusky</h2>
           </div>
-          <span className="delta-pill positive" style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-            <Sparkles size={13} /> {engineLabel}
-          </span>
+          <span className="delta-pill positive"><Sparkles size={13} aria-hidden="true" /> {aiStatus?.openrouter_configured ? "OpenRouter + RAG" : "RAG local"}</span>
         </div>
-        <p style={{ marginTop: 8 }}>
-          Kusky indexa automáticamente todo el software (14 módulos, arquitectura, código API/servicios) y los datos en
-          vivo de cada Excel subido
-          {aiStatus ? ` (${aiStatus.rag_chunks_indexed} bloques base indexados + datos en vivo del Excel)` : ""}. Pega
-          aquí tu API key de Google AI Studio (Gemini) para activar razonamiento completo sin reiniciar el servidor
-          (también lee <code>GEMINI_API_KEY</code> de <code>.env</code> o Coolify).
-        </p>
-        {aiStatus && (
-          <div className="scenario-inputs" style={{ marginTop: 12 }}>
-            <label>
-              Estado actual
-              <input
-                value={
-                  aiStatus.gemini_configured
-                    ? `Configurada (${aiStatus.gemini_key_masked} · origen: ${aiStatus.gemini_key_source === "ui" ? "Configuración" : ".env / VPS"})`
-                    : "Sin clave Gemini (usando RAG Local)"
-                }
-                disabled
-              />
-            </label>
-            <label>
-              API Key de Gemini (Google AI Studio)
-              <input
-                type="password"
-                value={geminiKeyInput}
-                disabled={user?.role !== "admin" || aiBusy}
-                placeholder="AIza... (deja vacío para conservar la actual)"
-                onChange={(e) => {
-                  setAiMessage("");
-                  setAiError("");
-                  setGeminiKeyInput(e.target.value);
-                }}
-              />
-            </label>
-            <label>
-              Modelo Gemini
-              <select
-                value={geminiModel}
-                disabled={user?.role !== "admin" || aiBusy}
-                onChange={(e) => {
-                  setAiMessage("");
-                  setAiError("");
-                  setGeminiModel(e.target.value);
-                }}
-              >
-                {(aiStatus.allowed_models ?? ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"]).map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-        )}
-        {user?.role === "admin" ? (
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 10, marginTop: 14 }}>
-            <button
-              className="optimization-run-button"
-              type="button"
-              disabled={aiBusy}
-              onClick={() => void saveGemini(false)}
-            >
-              {aiBusy ? "Guardando…" : "Guardar clave Gemini"}
-            </button>
-            <button className="secondary-action" type="button" disabled={aiBusy} onClick={() => void testGemini()}>
-              Probar conexión con Gemini
-            </button>
-            {aiStatus?.gemini_key_source === "ui" && (
-              <button
-                className="secondary-action"
-                type="button"
-                disabled={aiBusy}
-                onClick={() => void saveGemini(true)}
-              >
-                Quitar clave guardada
-              </button>
-            )}
-          </div>
-        ) : (
-          <p style={{ marginTop: 10 }}>Solo un administrador puede actualizar la API key de Gemini.</p>
-        )}
-        {aiMessage && (
-          <p role="status" style={{ color: "#0b6e58", fontWeight: 600, marginTop: 10 }}>
-            {aiMessage}
-          </p>
-        )}
-        {aiError && (
-          <p role="alert" style={{ color: "#b91c3c", fontWeight: 600, marginTop: 10 }}>
-            {aiError}
-          </p>
-        )}
+        <p>Kusky consulta los datos del proyecto y utiliza el modelo configurado en OpenRouter.</p>
+        {aiStatus && <dl className="scenario-inputs project-unit-values">
+          <div><dt>Estado de la clave</dt><dd>{aiStatus.openrouter_configured ? "Configurada en el entorno" : "Falta OPENROUTER_API_KEY"}</dd></div>
+          <div><dt>Modelo</dt><dd>{aiStatus.openrouter_model}</dd></div>
+        </dl>}
+        {user?.role === "admin" && <button className="secondary-action" type="button" disabled={aiBusy} onClick={() => void testConnection()}>
+          {aiBusy ? "Probando conexión…" : "Probar conexión con OpenRouter"}
+        </button>}
+        {aiMessage && <p role="status">{aiMessage}</p>}
+        {aiError && <p role="alert" style={{ color: "#b91c3c" }}>{aiError}</p>}
       </section>
     </div>
   );

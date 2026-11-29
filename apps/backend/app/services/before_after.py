@@ -50,6 +50,7 @@ def _to_before_after_metrics(res: dict[str, Any]) -> dict[str, Any]:
         "service_rate_pct": res["service_rate_pct"],
         "max_utilization_pct": res["max_utilization_pct"],
         "active_lots": res["active_lots"],
+        "solver": res.get("solver"),
     }
 
 
@@ -195,7 +196,7 @@ def build_before_after_comparison(
     pitch_headline = (
         f"Antes (práctica reactiva): ${present_metrics['margin']:,.2f} · "
         f"Ahora (OptiFactory): ${optimized_metrics['margin']:,.2f} · "
-        f"Ganancia neta: {sign}${margin_gain:,.2f} "
+        f"Diferencia de margen modelado: {sign}${margin_gain:,.2f} "
         f"(MILP ${eff_opt:+,.2f} | Mant. ${eff_maint:+,.2f} | Cambio SMED ${eff_smed:+,.2f})"
     )
 
@@ -228,12 +229,13 @@ def build_before_after_comparison(
             "stockout_reduction_usd": stockout_red,
             "service_rate_gain_pts": service_gain,
             "roi_pct": roi_pct,
+            "margin_delta_over_optimized_operating_cost_pct": roi_pct,
             "pitch_headline": pitch_headline,
             "academic_note": (
                 "El estado 'Antes (A)' aplica una política reactiva heurística mes a mes (sin MILP, orden alfabético, "
-                "compras de emergencia y colchón reactivo) sobre el mismo dataset y escenario; los pasos B, C y D "
-                "aíslan mediante el optimizador MILP el aporte de optimizar decisiones, mantener de forma predictiva "
-                "y aplicar reducción de tiempo de cambio (SMED). No sustituye contabilidad histórica real."
+                "compras de emergencia y colchón reactivo) sobre el mismo dataset y escenario. B, C y D recalculan "
+                "modelos agregados con abastecimiento interno. La descomposición secuencial depende del orden "
+                "y de las reglas de cada política. Las cifras son márgenes del caso simulado."
             ),
         },
         "period_comparison": period_comparison,

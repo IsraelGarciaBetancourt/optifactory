@@ -104,7 +104,7 @@ La prueba automatizada del escenario 1 comprueba el objetivo de **39.534,6628832
 ## 7. Otros supuestos que acompañan la explicación
 
 - **Moneda:** el usuario eligió USD para el proyecto. La fuente original no confirma su moneda; las cifras se interpretan en USD sin conversión.
-- **Personal y preparación:** el modelo no calcula por separado salarios, disponibilidad de trabajadores ni costos o tiempos de preparación. Esto no afirma que una fábrica real no tenga trabajadores o no requiera preparación. Tampoco está confirmado si esos costos están incluidos en el costo de producto.
+- **Personal y preparación:** el modelo no calcula salarios ni disponibilidad de trabajadores. Las corridas integradas registran los cambios de formato, su duración y su costo en la secuencia simulada. La composición del costo por metro del archivo de referencia requiere confirmación.
 - **Resultado económico:** se muestra como **margen modelado**, no como utilidad neta completa. Incorporar costos de personal o preparación que dependan del plan podría cambiar la recomendación y requiere datos sustentados.
 - **Flexibilidad QF e inventario inicial/final:** el código aplica el descuento de la condición seleccionada, mantiene obligatoria la demanda contractual y usa `Initial_end_stock` como inventario inicial. Esas interpretaciones siguen pendientes de confirmación con la fuente o el docente.
 

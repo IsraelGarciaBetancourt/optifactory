@@ -68,10 +68,7 @@ def get_assistant_config_status(rag_chunks_indexed: int = 0) -> dict[str, Any]:
     effective_key, effective_model = get_effective_gemini_config()
     openrouter_configured = bool(settings.openrouter_api_key.strip())
 
-    if effective_key:
-        active_engine = "gemini-rag"
-        key_source = "ui" if runtime_key else "env"
-    elif openrouter_configured:
+    if openrouter_configured:
         active_engine = "openrouter-rag"
         key_source = "env"
     else:
@@ -85,10 +82,35 @@ def get_assistant_config_status(rag_chunks_indexed: int = 0) -> dict[str, Any]:
         "gemini_model": effective_model,
         "allowed_models": list(ALLOWED_GEMINI_MODELS),
         "openrouter_configured": openrouter_configured,
+        "openrouter_model": settings.openrouter_model,
         "active_engine": active_engine,
         "rag_chunks_indexed": rag_chunks_indexed,
         "env_gemini_present": bool(env_key),
     }
+
+
+def test_openrouter_connection() -> dict[str, Any]:
+    settings = get_settings()
+    model = settings.openrouter_model.strip()
+    if not settings.openrouter_api_key.strip():
+        return {"ok": False, "model": model, "detail": "Falta OPENROUTER_API_KEY en el entorno del servidor."}
+    request = Request(
+        "https://openrouter.ai/api/v1/chat/completions",
+        data=json.dumps({"model": model, "messages": [{"role": "user", "content": "Responde OK."}], "max_tokens": 64}).encode(),
+        headers={"Authorization": f"Bearer {settings.openrouter_api_key.strip()}", "Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urlopen(request, timeout=30) as response:
+            result = json.load(response)
+        if not result.get("choices"):
+            return {"ok": False, "model": model, "detail": "OpenRouter no devolvió una respuesta del modelo."}
+        actual_model = str(result.get("model") or model)
+        return {"ok": True, "model": actual_model, "detail": f"Conexión exitosa con OpenRouter. Modelo utilizado: {actual_model}."}
+    except HTTPError as error:
+        return {"ok": False, "model": model, "detail": f"OpenRouter devolvió HTTP {error.code}. Revisa la clave, el modelo y el saldo."}
+    except (URLError, TimeoutError, ValueError, OSError):
+        return {"ok": False, "model": model, "detail": "No se pudo conectar con OpenRouter. Revisa la conexión del servidor."}
 
 
 def save_assistant_config(

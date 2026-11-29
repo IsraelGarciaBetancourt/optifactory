@@ -14,12 +14,13 @@ from app.models.assistant import AssistantQueryPlan
 from app.services.assistant_context import plan_key, retrieval_context, save_plan, unsupported_question
 from app.config import get_settings
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request as HttpRequest, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_admin
 from app.db.session import get_db
+from app.models.optimization import StochasticAnalysisRun
 from app.schemas.production_optimization import (
     OptimizationOverviewResponse,
     OptimizationExperimentRequest,
@@ -89,6 +90,7 @@ def start_production_optimization(
             setup_cost_per_lot=request.setup_cost_per_lot,
             stockout_penalty=request.stockout_penalty,
             min_optional_service_pct=request.min_optional_service_pct,
+            validate_schedule=request.validate_schedule,
         )
     except (NoActiveDatasetError, OptimizationInputError) as error:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(error)) from error
@@ -130,7 +132,8 @@ def start_contract_only_reference(run_id: UUID, db: Session = Depends(get_db)) -
 @router.post("/runs/{run_id}/experiments", dependencies=[Depends(require_admin)], response_model=OptimizationRunDetailResponse, status_code=status.HTTP_202_ACCEPTED)
 def start_parameter_experiment(run_id: UUID, request: OptimizationExperimentRequest, db: Session = Depends(get_db)) -> OptimizationRunDetailResponse:
     try:
-        run = create_parameter_experiment(db, run_id, request.model_dump())
+        run = create_parameter_experiment(db, run_id, request.model_dump(exclude={"capacity_machine_code", "capacity_period"}),
+                                          capacity_machine_code=request.capacity_machine_code, capacity_period=request.capacity_period)
     except OptimizationInputError as error:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(error)) from error
     try:
@@ -183,7 +186,9 @@ def get_before_after_comparison(
 
 
 @router.get("/stochastic-analysis")
+@router.post("/stochastic-analysis", status_code=status.HTTP_201_CREATED)
 def get_stochastic_analysis(
+    request: HttpRequest,
     contract_code: str | None = Query(default=None, min_length=1, max_length=64),
     flexibility: Decimal | None = Query(default=None, ge=0, le=1),
     hurwicz_alpha: float = Query(default=0.5, ge=0.0, le=1.0),
@@ -195,7 +200,8 @@ def get_stochastic_analysis(
     db: Session = Depends(get_db),
 ) -> dict:
     try:
-        return build_stochastic_analysis(
+        save_run = request.method == "POST"
+        result = build_stochastic_analysis(
             db,
             contract_code=contract_code,
             flexibility=flexibility,
@@ -205,13 +211,30 @@ def get_stochastic_analysis(
             demand_volatility_pct=demand_volatility_pct,
             breakdown_probability_pct=breakdown_probability_pct,
             seed=seed,
+            include_snapshot=save_run,
         )
+        if not save_run:
+            return result
+        snapshot = result.pop("input_snapshot")
+        run = StochasticAnalysisRun(dataset_id=UUID(result["dataset"]["id"]), input_snapshot=snapshot, results=result)
+        db.add(run)
+        db.commit()
+        db.refresh(run)
+        return {**run.results, "analysis_id": str(run.id), "created_at": run.created_at}
     except NoActiveDatasetError as error:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
     except OptimizationInputError as error:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(error)) from error
     except OptimizationSolveError as error:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(error)) from error
+
+
+@router.get("/stochastic-analysis/runs/{analysis_id}")
+def get_saved_stochastic_analysis(analysis_id: UUID, db: Session = Depends(get_db)) -> dict:
+    run = db.get(StochasticAnalysisRun, analysis_id)
+    if run is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No existe el análisis estocástico solicitado.")
+    return {**run.results, "analysis_id": str(run.id), "created_at": run.created_at, "input_snapshot": run.input_snapshot}
 
 
 class ConversationMessage(BaseModel):

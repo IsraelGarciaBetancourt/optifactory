@@ -20,6 +20,7 @@ METHOD_LABELS = {
     "holt": "Suavizamiento Exponencial Doble (Holt)",
     "ses": "Suavizamiento Exponencial Simple (SES)",
     "sma": "Media Móvil Simple (SMA)",
+    "naive": "Última observación (referencia)",
     "expected_scenarios": "Demanda Esperada Ponderada (Escenarios)",
 }
 
@@ -28,11 +29,8 @@ def _r(val: float | Decimal, digits: int = 2) -> float:
     return round(float(val), digits)
 
 
-def _error_metrics(actual: list[float], predicted: list[float]) -> dict[str, float]:
-    # Evaluate on t >= 1 so t=0 initialization doesn't artificially skew errors.
-    pairs = [(a, p) for a, p in zip(actual[1:], predicted[1:])]
-    if not pairs:
-        pairs = list(zip(actual, predicted))
+def _error_metrics(actual: list[float], predicted: list[float], *, start: int = 1) -> dict[str, float]:
+    pairs = list(zip(actual[start:], predicted[start:]))
     n = len(pairs)
     if n == 0:
         return {"mae": 0.0, "rmse": 0.0, "mape_pct": 0.0, "bias": 0.0}
@@ -100,12 +98,11 @@ def _forecast_series(
     tail_avg = sum(exp_fit[-min(3, len(exp_fit)):]) / min(3, len(exp_fit))
     exp_future = [max(0.0, tail_avg) for _ in range(horizon)]
 
-    return {
-        "holt": {"fitted": holt_fit, "future": holt_future, "metrics": _error_metrics(y, holt_fit)},
-        "ses": {"fitted": ses_fit, "future": ses_future, "metrics": _error_metrics(y, ses_fit)},
-        "sma": {"fitted": sma_fit, "future": sma_future, "metrics": _error_metrics(y, sma_fit)},
-        "expected_scenarios": {"fitted": exp_fit, "future": exp_future, "metrics": _error_metrics(y, exp_fit)},
-    }
+    methods = {"holt": (holt_fit, holt_future), "ses": (ses_fit, ses_future), "sma": (sma_fit, sma_future),
+               "naive": ([y[0], *y[:-1]], [y[-1]] * horizon), "expected_scenarios": (exp_fit, exp_future)}
+    # Holt sees two periods during initialization. All methods are scored from period 3 onward.
+    return {key: {"fitted": fitted, "future": future, "metrics": _error_metrics(y, fitted, start=2)}
+            for key, (fitted, future) in methods.items()}
 
 
 def build_inventory_analytics(
@@ -218,16 +215,14 @@ def build_inventory_analytics(
     agg_actual = [sum(scen_dem_pp[(p, t)] for p in products) for t in periods]
     agg_expected = [sum(exp_dem_pp[(p, t)] for p in products) for t in periods]
     agg_models = _forecast_series(agg_actual, agg_expected, alpha=alpha, beta=beta, sma_window=sma_window, horizon=forecast_horizon)
-    ts_candidates = ("holt", "ses", "sma")
+    ts_candidates = ("naive", "holt", "ses", "sma")
+    evaluation_periods = max(0, len(periods) - 2)
     recommended_method = min(ts_candidates, key=lambda m: agg_models[m]["metrics"]["rmse"])
     rec_rmse = agg_models[recommended_method]["metrics"]["rmse"]
     rec_mape = agg_models[recommended_method]["metrics"]["mape_pct"]
 
-    rationale_map = {
-        "holt": f"Holt (Suavizamiento Doble) logra el menor RMSE ({rec_rmse:,.2f}) y MAPE ({rec_mape:.2f}%) al capturar nivel y tendencia mensual de la demanda de cables.",
-        "ses": f"SES logra el menor RMSE ({rec_rmse:,.2f}) y MAPE ({rec_mape:.2f}%), ideal cuando la demanda oscila alrededor de un nivel estable sin tendencia marcada.",
-        "sma": f"Media Móvil Simple (SMA-{sma_window}) logra el menor RMSE ({rec_rmse:,.2f}) y MAPE ({rec_mape:.2f}%), suavizando picos puntuales entre períodos.",
-    }
+    rationale = (f"Menor RMSE en {evaluation_periods} pronósticos de un paso ({rec_rmse:,.2f}). "
+                 f"El MAPE de este método fue {rec_mape:.2f} %.") if evaluation_periods else "Se requieren al menos tres periodos para comparar errores."
 
     model_comparison = [
         {
@@ -235,9 +230,9 @@ def build_inventory_analytics(
             "label": METHOD_LABELS[m_key],
             **agg_models[m_key]["metrics"],
             "next_period_forecast": _r(agg_models[m_key]["future"][0]) if agg_models[m_key]["future"] else 0.0,
-            "is_recommended": m_key == recommended_method,
+            "is_recommended": evaluation_periods > 0 and m_key == recommended_method,
         }
-        for m_key in ("holt", "ses", "sma", "expected_scenarios")
+        for m_key in (*ts_candidates, "expected_scenarios")
     ]
 
     chosen_agg = agg_models[method]
@@ -259,15 +254,15 @@ def build_inventory_analytics(
         })
     last_period = periods[-1] if periods else 12
     for h_idx, f_val in enumerate(chosen_agg["future"], start=1):
-        margin_band = 1.645 * chosen_rmse * math.sqrt(h_idx)
+        margin_band = 1.645 * chosen_rmse * math.sqrt(h_idx) if evaluation_periods else None
         aggregate_series.append({
             "period": last_period + h_idx,
             "label": f"P{last_period + h_idx} (Proy.)",
             "actual": None,
             "forecast": _r(f_val),
             "expected_scenarios": _r(agg_models["expected_scenarios"]["future"][h_idx - 1]),
-            "lower_90": _r(max(0.0, f_val - margin_band)),
-            "upper_90": _r(f_val + margin_band),
+            "lower_90": _r(max(0.0, f_val - margin_band)) if margin_band is not None else None,
+            "upper_90": _r(f_val + margin_band) if margin_band is not None else None,
             "is_future": True,
             "error": None,
         })
@@ -475,7 +470,8 @@ def build_inventory_analytics(
             "selected_method_label": METHOD_LABELS[method],
             "recommended_method": recommended_method,
             "recommended_method_label": METHOD_LABELS[recommended_method],
-            "recommended_rationale": rationale_map[recommended_method],
+            "recommended_rationale": rationale,
+            "evaluation_periods": evaluation_periods,
             "parameters": {"alpha": alpha, "beta": beta, "sma_window": sma_window, "forecast_horizon": forecast_horizon},
             "model_comparison": model_comparison,
             "aggregate_series": aggregate_series,

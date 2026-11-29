@@ -42,6 +42,8 @@ class MachineryPlanningSummaryResponse(BaseModel):
     total_regular_used: Decimal
     total_overtime_used: Decimal
     total_used: Decimal
+    processing_seconds: Decimal | None = None
+    setup_seconds: Decimal | None = None
     total_free_capacity: Decimal
     overall_utilization_pct: Decimal
     max_utilization_pct: Decimal

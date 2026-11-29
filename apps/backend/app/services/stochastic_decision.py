@@ -3,20 +3,24 @@ from __future__ import annotations
 
 from collections import defaultdict
 from decimal import Decimal
+from hashlib import sha256
+from pathlib import Path
+import json
 import math
 import random
 from typing import Any
 
-from pyomo.environ import Binary, ConcreteModel, Constraint, NonNegativeReals, Objective, Set, SolverFactory, Var, maximize, value
-from pyomo.opt import TerminationCondition
-from pyomo.contrib.solver.common.util import NoFeasibleSolutionError
+import highspy
+import pyomo
+from pyomo.environ import Binary, ConcreteModel, Constraint, NonNegativeReals, Objective, Set, Var, maximize, value
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import domain
 from app.services.datasets import get_active_dataset
 from app.services.operational_assumptions import MAINTENANCE_PROFILES
-from app.services.production_optimization import OptimizationInputError, OptimizationSolveError, ZERO
+from app.services.production_optimization import OptimizationInputError, ZERO
+from app.services.solver_diagnostics import solve_with_diagnostics
 
 
 def _f(val: Decimal | int | float) -> float:
@@ -25,6 +29,20 @@ def _f(val: Decimal | int | float) -> float:
 
 def _r(val: float | Decimal, digits: int = 2) -> float:
     return round(float(val), digits)
+
+
+def _contract_unit_price(demand, revenue, key) -> float:
+    quantity = demand.get(key, ZERO)
+    return _f(revenue.get(key, ZERO) / quantity) if quantity > ZERO else 0.0
+
+
+def _snapshot_value(item):
+    if isinstance(item, dict):
+        return {json.dumps(key, ensure_ascii=False) if isinstance(key, tuple) else str(key): _snapshot_value(value_)
+                for key, value_ in item.items()}
+    if isinstance(item, (list, tuple)):
+        return [_snapshot_value(value_) for value_ in item]
+    return str(item) if isinstance(item, Decimal) else item
 
 
 def _load_stochastic_dataset(
@@ -186,7 +204,8 @@ def _load_stochastic_dataset(
         })
 
     return {
-        "dataset": {"id": str(dataset.id), "original_filename": dataset_import.original_filename, "version": dataset.version},
+        "dataset": {"id": str(dataset.id), "original_filename": dataset_import.original_filename,
+                    "version": dataset.version, "source_sha256": dataset_import.sha256},
         "contract_code": chosen_contract,
         "flexibility": chosen_flexibility,
         "scenarios": scenarios,
@@ -247,13 +266,15 @@ def _solve_deterministic(
             model.non_contract_sales[k].fix(0)
     model.regular_used = Var(model.M, model.T, domain=NonNegativeReals)
     model.overtime_used = Var(model.M, model.T, domain=NonNegativeReals)
-    model.contract_shortage = Var(model.P, model.T, domain=NonNegativeReals)
+    model.contract_shortage = Var(model.P, model.T, domain=NonNegativeReals,
+                                  bounds=lambda _, p, t: (0, _f(c_dem.get((p, t), ZERO))))
 
     def inv_rule(m_, p: str, t: int):
         prev = prev_period[t]
         avail = _f(product_data[p]["initial_stock"]) if prev is None else m_.inventory[p, prev]
         opt = sum(m_.non_contract_sales[k] for k in nc_by_pp[(p, t)])
-        return avail + m_.production[p, t] + m_.contract_shortage[p, t] == _f(c_dem.get((p, t), ZERO)) + opt + m_.inventory[p, t]
+        delivered = _f(c_dem.get((p, t), ZERO)) - m_.contract_shortage[p, t]
+        return avail + m_.production[p, t] == delivered + opt + m_.inventory[p, t]
 
     model.inv_bal = Constraint(model.P, model.T, rule=inv_rule)
     model.nc_lim = Constraint(model.NC, rule=lambda m_, p, n, t: m_.non_contract_sales[p, n, t] <= _f(nc_dict[(p, n, t)]["demand"]))
@@ -273,18 +294,11 @@ def _solve_deterministic(
     r_cost = sum(model.regular_used[m, t] * _f(machine_costs[m][0]) for m in machines for t in periods)
     o_cost = sum(model.overtime_used[m, t] * _f(machine_costs[m][0] * (Decimal("1") + machine_costs[m][1])) for m in machines for t in periods)
     h_cost = sum(model.inventory[p, t] * _f(holding_cost) for p in products for t in periods)
-    s_pen = sum(model.contract_shortage[p, t] * shortage_pen_f for p in products for t in periods)
+    s_pen = sum(model.contract_shortage[p, t] * (shortage_pen_f + _contract_unit_price(c_dem, c_rev, (p, t)))
+                for p in products for t in periods)
 
     model.obj = Objective(expr=fixed_c_rev + opt_rev - p_cost - r_cost - o_cost - h_cost - s_pen, sense=maximize)
-    solver = SolverFactory("highs")
-    solver.options["time_limit"] = 30
-    solver.options["mip_rel_gap"] = 0.0001
-    try:
-        res = solver.solve(model, tee=False)
-    except NoFeasibleSolutionError:
-        res = solver.solve(model, tee=False, load_solutions=False)
-    if res.solver.termination_condition not in (TerminationCondition.optimal, TerminationCondition.feasible):
-        raise OptimizationSolveError(f"HiGHS no pudo resolver escenario estocástico: {res.solver.termination_condition}.")
+    diagnostics = solve_with_diagnostics(model, label="el escenario estocástico")
 
     first_stage = {
         "production": {(p, t): value(model.production[p, t]) for p in products for t in periods},
@@ -307,6 +321,7 @@ def _solve_deterministic(
         "optional_sales": opt_sales,
         "contract_shortage_units": shortage_u,
         "max_utilization_pct": max_util,
+        "solver": diagnostics,
     }
 
 
@@ -317,7 +332,7 @@ def _evaluate_fixed_plan_on_scenario(
     c_rev: dict[tuple[str, int], Decimal],
     nc_dict: dict[tuple[str, str, int], dict[str, Decimal]],
     shortage_pen_f: float,
-) -> dict[str, float]:
+) -> dict[str, Any]:
     """Exact LP recourse evaluation for a fixed first-stage production & machine plan."""
     products: list[str] = base["products"]
     machines: list[str] = base["machines"]
@@ -337,14 +352,16 @@ def _evaluate_fixed_plan_on_scenario(
     model.NC = Set(initialize=list(nc_dict), dimen=3, ordered=True)
     model.inventory = Var(model.P, model.T, domain=NonNegativeReals)
     model.non_contract_sales = Var(model.NC, domain=NonNegativeReals)
-    model.contract_shortage = Var(model.P, model.T, domain=NonNegativeReals)
+    model.contract_shortage = Var(model.P, model.T, domain=NonNegativeReals,
+                                  bounds=lambda _, p, t: (0, _f(c_dem.get((p, t), ZERO))))
 
     def inv_rule(m_, p: str, t: int):
         prev = prev_period[t]
         avail = _f(product_data[p]["initial_stock"]) if prev is None else m_.inventory[p, prev]
         opt = sum(m_.non_contract_sales[k] for k in nc_by_pp[(p, t)])
         prod_val = first_stage["production"][(p, t)]
-        return avail + prod_val + m_.contract_shortage[p, t] == _f(c_dem.get((p, t), ZERO)) + opt + m_.inventory[p, t]
+        delivered = _f(c_dem.get((p, t), ZERO)) - m_.contract_shortage[p, t]
+        return avail + prod_val == delivered + opt + m_.inventory[p, t]
 
     model.inv_bal = Constraint(model.P, model.T, rule=inv_rule)
     model.nc_lim = Constraint(model.NC, rule=lambda m_, p, n, t: m_.non_contract_sales[p, n, t] <= _f(nc_dict[(p, n, t)]["demand"]))
@@ -356,16 +373,15 @@ def _evaluate_fixed_plan_on_scenario(
 
     opt_rev = sum(model.non_contract_sales[k] * _f(nc_dict[k]["price"]) for k in nc_dict)
     h_cost = sum(model.inventory[p, t] * _f(holding_cost) for p in products for t in periods)
+    lost_revenue = sum(model.contract_shortage[p, t] * _contract_unit_price(c_dem, c_rev, (p, t))
+                       for p in products for t in periods)
     s_pen = sum(model.contract_shortage[p, t] * shortage_pen_f for p in products for t in periods)
 
     model.obj = Objective(
-        expr=fixed_c_rev + opt_rev - fixed_p_cost - fixed_r_cost - fixed_o_cost - h_cost - s_pen,
+        expr=fixed_c_rev - lost_revenue + opt_rev - fixed_p_cost - fixed_r_cost - fixed_o_cost - h_cost - s_pen,
         sense=maximize,
     )
-    solver = SolverFactory("highs")
-    res = solver.solve(model, tee=False)
-    if res.solver.termination_condition not in (TerminationCondition.optimal, TerminationCondition.feasible):
-        raise OptimizationSolveError("No se pudo evaluar el plan fijo en el recurso estocástico.")
+    diagnostics = solve_with_diagnostics(model, label="la evaluación del plan fijo", relative_gap=0)
 
     shortage_units = sum(value(model.contract_shortage[p, t]) for p in products for t in periods)
     opt_sales = sum(value(model.non_contract_sales[k]) for k in nc_dict)
@@ -375,6 +391,9 @@ def _evaluate_fixed_plan_on_scenario(
         "shortage_units": shortage_units,
         "optional_sales": opt_sales,
         "unmet_optional": unmet_opt,
+        "contract_revenue": fixed_c_rev - value(lost_revenue),
+        "contract_shortage_penalty": value(s_pen),
+        "solver": diagnostics,
     }
 
 
@@ -425,14 +444,15 @@ def _solve_two_stage_stochastic(base: dict[str, Any], shortage_pen_f: float) -> 
     # Second-stage recourse decisions per scenario
     model.inventory = Var(model.P, model.T, model.S, domain=NonNegativeReals)
     model.non_contract_sales = Var(model.NCS, domain=NonNegativeReals)
-    model.contract_shortage = Var(model.P, model.T, model.S, domain=NonNegativeReals)
+    model.contract_shortage = Var(model.P, model.T, model.S, domain=NonNegativeReals,
+                                  bounds=lambda _, p, t, s: (0, _f(cd_by_scen.get(s, {}).get((p, t), ZERO))))
 
     def inv_rule(m_, p: str, t: int, s: int):
         prev = prev_period[t]
         avail = _f(product_data[p]["initial_stock"]) if prev is None else m_.inventory[p, prev, s]
         opt = sum(m_.non_contract_sales[k4] for k4 in nc_by_pts[(p, t, s)])
         c_dem_val = _f(cd_by_scen.get(s, {}).get((p, t), ZERO))
-        return avail + m_.production[p, t] + m_.contract_shortage[p, t, s] == c_dem_val + opt + m_.inventory[p, t, s]
+        return avail + m_.production[p, t] == c_dem_val - m_.contract_shortage[p, t, s] + opt + m_.inventory[p, t, s]
 
     model.inv_bal = Constraint(model.P, model.T, model.S, rule=inv_rule)
     model.nc_lim = Constraint(model.NCS, rule=lambda m_, p, n, t, s: m_.non_contract_sales[p, n, t, s] <= _f(nc_by_scen[s][(p, n, t)]["demand"]))
@@ -457,26 +477,20 @@ def _solve_two_stage_stochastic(base: dict[str, Any], shortage_pen_f: float) -> 
         c_rev_s = _f(sum(cr_by_scen.get(s, {}).values(), ZERO))
         opt_rev_s = sum(model.non_contract_sales[k4] * _f(nc_by_scen[s][(k4[0], k4[1], k4[2])]["price"]) for k4 in nc_keys_4d if k4[3] == s)
         hold_s = sum(model.inventory[p, t, s] * _f(holding_cost) for p in products for t in periods)
-        short_s = sum(model.contract_shortage[p, t, s] * shortage_pen_f for p in products for t in periods)
+        short_s = sum(model.contract_shortage[p, t, s] * (
+            shortage_pen_f + _contract_unit_price(cd_by_scen.get(s, {}), cr_by_scen.get(s, {}), (p, t))
+        ) for p in products for t in periods)
         expected_second_stage += prob * (c_rev_s + opt_rev_s - hold_s - short_s)
 
     model.obj = Objective(expr=expected_second_stage - first_stage_cost, sense=maximize)
-    solver = SolverFactory("highs")
-    solver.options["time_limit"] = 30
-    solver.options["mip_rel_gap"] = 0.0005
-    try:
-        res = solver.solve(model, tee=False)
-    except NoFeasibleSolutionError:
-        res = solver.solve(model, tee=False, load_solutions=False)
-    if res.solver.termination_condition not in (TerminationCondition.optimal, TerminationCondition.feasible):
-        raise OptimizationSolveError(f"HiGHS no pudo resolver el modelo estocástico de 2 etapas: {res.solver.termination_condition}.")
+    diagnostics = solve_with_diagnostics(model, label="el modelo estocástico de dos etapas", relative_gap=0.0005)
 
     first_stage = {
         "production": {(p, t): value(model.production[p, t]) for p in products for t in periods},
         "regular_used": {(m, t): value(model.regular_used[m, t]) for m in machines for t in periods},
         "overtime_used": {(m, t): value(model.overtime_used[m, t]) for m in machines for t in periods},
     }
-    return {"objective": float(value(model.obj)), "first_stage": first_stage}
+    return {"objective": float(value(model.obj)), "first_stage": first_stage, "solver": diagnostics}
 
 
 def _run_monte_carlo(
@@ -519,7 +533,8 @@ def _run_monte_carlo(
     vol = demand_volatility_pct / 100.0
     brk_prob = breakdown_probability_pct / 100.0
     margins: list[float] = []
-    stockouts: list[float] = []
+    contract_stockouts: list[float] = []
+    optional_stockouts: list[float] = []
 
     for _ in range(iterations):
         s = rng.choices(scen_ids, weights=weights, k=1)[0]
@@ -532,10 +547,11 @@ def _run_monte_carlo(
         repair_cost_unit = float(MAINTENANCE_PROFILES["corrective"]["repair_cost_per_failure"])
         repair_cost = sum(repair_cost_unit for t in periods if cap_mult_by_t[t] < 1.0)
 
-        sim_rev = _f(sum(cr_by_scen.get(s, {}).values(), ZERO)) * d_mult
+        sim_rev = 0.0
         sim_hold = 0.0
         sim_short_pen = 0.0
-        sim_short_units = 0.0
+        sim_contract_short = 0.0
+        sim_optional_short = 0.0
         inv = {p: _f(product_data[p]["initial_stock"]) for p in products}
 
         for t in periods:
@@ -543,29 +559,26 @@ def _run_monte_carlo(
             for p in products:
                 avail = inv[p] + first_stage["production"][(p, t)] * c_mult
                 c_dem = _f(cd_by_scen.get(s, {}).get((p, t), ZERO)) * d_mult
-                if avail + 1e-9 >= c_dem:
-                    avail -= c_dem
-                else:
-                    short = c_dem - avail
-                    avail = 0.0
-                    sim_short_units += short
-                    sim_short_pen += short * shortage_pen_f
+                delivered = min(avail, c_dem)
+                avail -= delivered
+                short = c_dem - delivered
+                sim_contract_short += short
+                sim_short_pen += short * shortage_pen_f
+                sim_rev += delivered * _contract_unit_price(cd_by_scen.get(s, {}), cr_by_scen.get(s, {}), (p, t))
 
                 for price, dem in nc_sorted.get((s, p, t), []):
-                    if avail <= 1e-9 or price <= holding_f:
-                        break
                     d_eff = dem * d_mult
-                    sold = min(avail, d_eff)
+                    sold = min(avail, d_eff) if price > holding_f and avail > 1e-9 else 0.0
                     avail -= sold
                     sim_rev += sold * price
-                    if d_eff > sold:
-                        sim_short_units += d_eff - sold
+                    sim_optional_short += d_eff - sold
 
                 inv[p] = avail
                 sim_hold += avail * holding_f
 
         margins.append(sim_rev - base_prod_cost - sim_hold - sim_short_pen - repair_cost)
-        stockouts.append(sim_short_units)
+        contract_stockouts.append(sim_contract_short)
+        optional_stockouts.append(sim_optional_short)
 
     margins.sort()
     n = len(margins)
@@ -606,7 +619,9 @@ def _run_monte_carlo(
         "p95": _r(pct(0.95)),
         "cvar_5": _r(cvar_5),
         "prob_positive_margin_pct": _r(prob_pos),
-        "expected_stockout_units": _r(sum(stockouts) / n),
+        "expected_stockout_units": _r((sum(contract_stockouts) + sum(optional_stockouts)) / n),
+        "expected_contract_shortage": _r(sum(contract_stockouts) / n),
+        "expected_optional_unmet": _r(sum(optional_stockouts) / n),
         "histogram": histogram,
     }
 
@@ -622,6 +637,7 @@ def build_stochastic_analysis(
     demand_volatility_pct: float = 15.0,
     breakdown_probability_pct: float = 10.0,
     seed: int = 42,
+    include_snapshot: bool = False,
 ) -> dict[str, Any]:
     base = _load_stochastic_dataset(db, contract_code, flexibility)
     scenarios_info = base["scenarios"]
@@ -706,8 +722,12 @@ def build_stochastic_analysis(
     }
     eev_value = sum(probs[s] * eev_outcomes[s]["margin"] for s in scen_ids)
 
-    evpi = max(0.0, ws_value - rp_value)
-    vss = max(0.0, rp_value - eev_value)
+    evpi = ws_value - rp_value
+    vss = rp_value - eev_value
+    tolerance = max(0.001, 1e-6 * max(abs(ws_value), abs(rp_value), abs(eev_value)))
+    comparisons_consistent = evpi >= -tolerance and vss >= -tolerance
+    value_solves = [*(row["solver"] for row in ws_results.values()), rp_res["solver"], ev_res["solver"],
+                    *(row["solver"] for row in rp_outcomes.values()), *(row["solver"] for row in eev_outcomes.values())]
 
     # 4. Classical Decision Matrix across 5 Strategies
     worst_scen = min(scen_ids, key=lambda s: ws_results[s]["margin"])
@@ -715,7 +735,7 @@ def build_stochastic_analysis(
     contract_only_res = _solve_deterministic(base, dict(mean_c_dem), dict(mean_c_rev), mean_nc, shortage_pen_f, contract_only=True)
 
     candidate_strategies = [
-        ("Plan Estocástico Óptimo (RP)", rp_first_stage),
+        ("Plan Estocástico (RP)", rp_first_stage),
         ("Plan Demanda Promedio (EEV)", eev_first_stage),
         (f"Plan Conservador (Base Esc. {worst_scen})", ws_results[worst_scen]["first_stage"]),
         (f"Plan Agresivo (Base Esc. {best_scen})", ws_results[best_scen]["first_stage"]),
@@ -724,7 +744,8 @@ def build_stochastic_analysis(
 
     payoff_matrix: list[dict[str, Any]] = []
     for name, fs in candidate_strategies:
-        per_scen = {
+        reused = rp_outcomes if fs is rp_first_stage else eev_outcomes if fs is eev_first_stage else None
+        per_scen = {s: row["margin"] for s, row in reused.items()} if reused is not None else {
             s: _evaluate_fixed_plan_on_scenario(
                 base,
                 fs,
@@ -781,6 +802,10 @@ def build_stochastic_analysis(
             "ws_optional_sales": _r(ws_results[s["scenario"]]["optional_sales"]),
             "rp_shortage_units": _r(rp_outcomes[s["scenario"]]["shortage_units"]),
             "eev_shortage_units": _r(eev_outcomes[s["scenario"]]["shortage_units"]),
+            "ws_shortage_units": _r(ws_results[s["scenario"]]["contract_shortage_units"]),
+            "ws_solver": ws_results[s["scenario"]]["solver"],
+            "rp_recourse_solver": rp_outcomes[s["scenario"]]["solver"],
+            "eev_recourse_solver": eev_outcomes[s["scenario"]]["solver"],
         }
         for s in scenarios_info
     ]
@@ -805,10 +830,32 @@ def build_stochastic_analysis(
     )
 
     return {
+        **({"input_snapshot": {
+            "coefficients": _snapshot_value(base),
+            "index_encoding": "compound keys are JSON arrays; decimals are strings",
+            "model_code_sha256": sha256(Path(__file__).read_bytes()).hexdigest(),
+            "solver_version": highspy.Highs().version(), "pyomo_version": pyomo.__version__,
+            "options": {"hurwicz_alpha": hurwicz_alpha, "shortage_penalty_multiplier": shortage_penalty_multiplier,
+                        "monte_carlo_iterations": monte_carlo_iterations, "demand_volatility_pct": demand_volatility_pct,
+                        "breakdown_probability_pct": breakdown_probability_pct, "seed": seed},
+        }} if include_snapshot else {}),
         "dataset": base["dataset"],
         "contract_code": base["contract_code"],
         "flexibility": float(base["flexibility"]),
         "hurwicz_alpha": hurwicz_alpha,
+        "method": {
+            "contract_policy": "lost_delivery_proportional_price",
+            "contract_shortage_penalty_usd_per_m": shortage_pen_f,
+            "shortage_penalty_multiplier": shortage_penalty_multiplier,
+            "monte_carlo_seed": seed,
+            "rp_solver": rp_res["solver"],
+            "mean_demand_solver": ev_res["solver"],
+            "value_comparison": {
+                "evpi_raw_usd": evpi, "vss_raw_usd": vss, "tolerance_usd": tolerance,
+                "consistent": comparisons_consistent,
+                "solves_optimal_within_tolerance": all(row["optimal_within_tolerance"] for row in value_solves),
+            },
+        },
         "summary": {
             "wait_and_see_ws": _r(ws_value),
             "stochastic_rp": _r(rp_value),

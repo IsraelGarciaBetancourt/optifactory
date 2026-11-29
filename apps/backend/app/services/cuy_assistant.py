@@ -634,10 +634,10 @@ def _match_intents(q: str) -> list[str]:
 
 _MODULE_CATALOG: dict[str, dict[str, Any]] = {
     "settings": {
-        "title": "Configuración (Unidades y API de Gemini)",
-        "summary": "Define las unidades interpretadas del proyecto (moneda fija USD, unidad de tiempo/capacidad y unidad de cantidad) y permite al administrador guardar/probar la API key de Gemini (`gemini-2.5-flash`, `gemini-2.5-pro`, `gemini-2.0-flash`) para activar Kusky con Gemini + RAG.",
-        "highlights": ["Configuración", "Unidades USD + API Gemini"],
-        "suggestions": ["¿Cómo activo Gemini en Kusky?", "¿Qué hace el Módulo 01 (ETL)?", "¿De qué trata este software?"],
+        "title": "Configuración (Unidades y OpenRouter)",
+        "summary": "Muestra las unidades USD, metros y segundos y permite probar la conexión de Kusky con OpenRouter, configurada en el entorno.",
+        "highlights": ["Configuración", "Unidades y conexión de Kusky"],
+        "suggestions": ["¿Cómo funciona Kusky?", "¿Qué hace el Módulo 01 (ETL)?", "¿De qué trata este software?"],
     },
     "context": {
         "title": "Módulo 00 · Contexto de la fábrica",
@@ -1198,7 +1198,7 @@ def answer_cuy_question(
     rag_chunks, _ = retrieve_rag_chunks(clean_q, ctx, top_k=6)
     rag_sources = list(dict.fromkeys(c["source"] for c in rag_chunks[:4]))
 
-    for provider in (_try_gemini, _try_openrouter):
+    for provider in (_try_openrouter,):
         llm_res = provider(ctx, clean_q, active_module, history or [], rag_chunks)
         if llm_res is not None:
             return {

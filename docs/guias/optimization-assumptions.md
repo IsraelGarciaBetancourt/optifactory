@@ -90,11 +90,10 @@ ventas_contractuales = demanda_contractual
 
 ## A09 — Lectura de capacidad y cuellos de botella
 
-- La carga máquina–periodo se obtiene de
-  `producción planificada × tiempo de proceso` y reconcilia con el uso regular
-  más extraordinario calculado por el Módulo 05.
-- La planificación es agregada por periodo; no contiene una secuencia de lotes,
-  turnos ni tiempos de inicio y fin.
+- La carga máquina–periodo suma proceso y cambios de formato. El uso regular
+  más el extraordinario reconcilian con ambos términos en la corrida.
+- El 05 calcula cantidades mensuales y guarda una secuencia verificada con el
+  motor del 3D si encuentra un plan dentro de la ventana operativa.
 - Para diagnóstico visual se clasifica como `high` una utilización desde 75% y
   como `critical` una utilización desde 90%.
 - Esos umbrales son supuestos del proyecto y no forman parte del archivo Excel
@@ -127,11 +126,26 @@ ventas_contractuales = demanda_contractual
   comparados, omitirlo no cambiaría cuál tiene el mayor margen, pero sí afectaría
   el valor de la utilidad total. Si dependiera de la producción, los turnos o
   las horas extraordinarias, o limitara la capacidad, podría cambiar la decisión.
-- El modelo tiene una activación de lote mínimo, pero no modela costo ni tiempo
-  de preparación o cambio de producto. No se presupone que esos tiempos o costos
-  sean cero en una fábrica real. Si fueran relevantes y existieran datos, se
-  evaluaría una ampliación explícita evitando el doble conteo.
-- Por ahora se mantienen ambas cuestiones fuera del desglose separado, y se
-  informa que el resultado es margen modelado, no utilidad neta completa. La
-  necesidad de incorporar personal o setup puede reconsiderarse con el docente
-  y con datos sustentados.
+- La activación binaria corresponde a un producto en un periodo. Los lotes
+  físicos pertenecen a la secuencia, que registra los cambios efectivos de
+  formato y sus costos. El costo fijo de mantenimiento se aplica por máquina
+  al horizonte completo. Las reparaciones de la secuencia se suman aparte.
+
+## A12 — Recurso y riesgo de incumplimiento en el 05B
+
+- El 05 impone entrega contractual completa. El 05B permite estudiar el riesgo
+  de entregas incumplidas bajo incertidumbre. La variable de faltante se acota
+  entre cero y la demanda contractual del cable en el periodo y escenario.
+- El ingreso contractual se reconoce por los metros entregados. Cada metro se
+  valora al precio efectivo ponderado por la demanda de los clientes de ese
+  cable y periodo. Es una asignación proporcional para el caso agregado.
+- La penalización adicional de incumplimiento es un parámetro de modelado. Su
+  valor y la semilla de Monte Carlo se guardan con la ejecución.
+
+## A13 — Sensibilidad
+
+- El LP usa los coeficientes del modelo mensual y permite activaciones entre
+  cero y uno. Sus duales tienen unidades USD/s y los costos reducidos USD/m.
+- Una perturbación en el plan productivo se evalúa reoptimizando. El cambio
+  puede afectar los límites técnicos de producción, los lotes y la secuencia
+  3D. El efecto total puede diferir del dual de una fila del LP.

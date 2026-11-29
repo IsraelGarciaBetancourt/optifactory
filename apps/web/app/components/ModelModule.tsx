@@ -45,9 +45,9 @@ const objectiveTerms = [
     expression: <>{variable("h")} {sum("p,t")} {variable("I", "pt")}</>,
   },
   {
-    label: "Costo de preparación",
+    label: "Costo de cambios de formato",
     sign: "−",
-    expression: <>{variable("F")} {sum("p,t")} {variable("y", "pt")}</>,
+    expression: <>{variable("F")} {sum("m,t")} {variable("k", "mt")}</>,
   },
   {
     label: "Mantenimiento",
@@ -66,8 +66,8 @@ const parameters = [
   { symbols: <>{variable("I", "p", "0")}, {variable("L", "p")}, {variable("c", "p")}</>, detail: "Stock inicial, lote mínimo base (m) y costo de producción (USD/m)." },
   { symbols: <>{variable("a", "pm")}, {variable("R", "m1")}, {variable("O", "m1")}</>, detail: "Tiempo de proceso (s/m) y capacidad base regular y extra de la máquina en el primer periodo (s)." },
   { symbols: <>{variable("g", "m")}, {variable("δ", "m")}, {variable("h")}</>, detail: "Tarifa regular (USD/s), recargo extra como fracción y costo de inventario (USD/m por periodo)." },
-  { symbols: <>{variable("ρ")}, {variable("τ")}, {variable("κ")}, {variable("η")}</>, detail: "Fracción de paradas, tiempo de preparación (s), multiplicador de lote mínimo y servicio mínimo opcional como fracción." },
-  { symbols: <>{variable("F")}, {variable("C", undefined, "mant")}, {variable("λ")}</>, detail: "Costo de preparación por producto activo y mes (USD), mantenimiento por máquina (USD) y penalización opcional (USD/m)." },
+  { symbols: <>{variable("τ")}, {variable("κ")}, {variable("η")}</>, detail: "Tiempo por cambio de formato (s), multiplicador de lote mínimo y servicio mínimo opcional como fracción." },
+  { symbols: <>{variable("F")}, {variable("C", undefined, "mant")}, {variable("λ")}</>, detail: "Costo por cambio de formato (USD), costo fijo de mantenimiento por máquina (USD) y penalización opcional (USD/m)." },
 ];
 
 function Equation({ children }: { children: ReactNode }) {
@@ -158,7 +158,7 @@ export function ModelModule({ onNavigate }: { onNavigate: (id: string) => void }
             <Equation>
               <span>{variable("U", "pt")} = min<sub>m ∈ Mₚ</sub></span>
               <span className={styles.fraction}>
-                <span>max(0, {variable("R̄", "mt")} + {variable("Ō", "mt")} − {variable("τ")})</span>
+                <span>{variable("R", "m1")} + {variable("O", "m1")}</span>
                 <span>{variable("a", "pm")}</span>
               </span>
             </Equation>
@@ -169,14 +169,15 @@ export function ModelModule({ onNavigate }: { onNavigate: (id: string) => void }
             <h3>Carga y capacidad de máquinas</h3>
             <Equation>
               <span>{variable("r", "mt")} + {variable("o", "mt")} =</span>
-              <span>{sum("p ∈ Pₘ")} ({variable("a", "pm")} {variable("x", "pt")} + {variable("τ")} {variable("y", "pt")})</span>
+              <span>{sum("p ∈ Pₘ")} {variable("a", "pm")} {variable("x", "pt")} + {variable("τ")} {variable("k", "mt")}</span>
             </Equation>
-            <p>Se suman los tiempos de los cables que pasan por la máquina ({variable("P", "m")}). El 05 reserva {variable("τ")} una vez por producto activo y máquina en el periodo.</p>
+            <Equation>{variable("k", "mt")} ≥ 0, {variable("k", "mt")} ≥ {sum("p ∈ Pₘ")} {variable("y", "pt")} − 1</Equation>
+            <p>El 05 reserva como mínimo un cambio por cada formato adicional en la máquina. La secuencia 3D determina los cambios efectivos.</p>
             <Equation>
-              <span>{variable("r", "mt")} ≤ {variable("R̄", "mt")} = (1 − {variable("ρ")}) {variable("R", "m1")},</span>
-              <span>{variable("o", "mt")} ≤ {variable("Ō", "mt")} = (1 − {variable("ρ")}) {variable("O", "m1")}</span>
+              <span>{variable("r", "mt")} ≤ {variable("R", "m1")},</span>
+              <span>{variable("o", "mt")} ≤ {variable("O", "m1")}</span>
             </Equation>
-            <p>Los límites efectivos de tiempo regular y extra usan la capacidad del primer periodo de cada máquina, ajustada por paradas.</p>
+            <p>Los límites regular y extra usan la capacidad del primer periodo de cada máquina. El 3D comprueba las paradas dentro de la ventana operativa mensual.</p>
             {capacity && source && (
               <div className={styles.capacityExample}>
                 <strong>Base del archivo activo · {capacityRange} por máquina</strong>
@@ -205,12 +206,12 @@ export function ModelModule({ onNavigate }: { onNavigate: (id: string) => void }
             </tbody>
           </table>
         </div>
-        <p className={styles.lead}>{variable("B", undefined, "C")} suma los metros pactados por cliente multiplicados por su precio efectivo (precio base × (1 − descuento)). El costo de mantenimiento se multiplica por el número de máquinas <var>|M|</var>. Los costos de preparación, mantenimiento y demanda opcional sin atender se aplican según la configuración de la corrida.</p>
+        <p className={styles.lead}>{variable("B", undefined, "C")} suma los metros pactados por cliente multiplicados por su precio efectivo (precio base × (1 − descuento)). El costo fijo de mantenimiento se aplica una vez al horizonte por máquina. La fórmula mensual usa el mínimo de cambios {variable("k", "mt")}. El margen de la corrida guardada incorpora los cambios y reparaciones de la secuencia verificada. El valor objetivo descuenta además la penalización opcional.</p>
       </section>
 
       <section className={`${shared.section} ${styles.scope}`} aria-labelledby="model-scope">
         <h2 id="model-scope">Del plan de producción a la simulación</h2>
-        <p>El 05 verifica cantidades, inventario y carga por máquina en cada mes. El 3D comprueba cuándo termina una secuencia concreta de lotes con colas, traslados, cambios de formato y paradas.</p>
+        <p>El 05 comprueba con el motor del 3D que la secuencia de cada mes termine dentro de 210 h. Guarda la secuencia con sus costos efectivos y compara el objetivo del plan con la cota superior del modelo para certificar el máximo cuando coinciden.</p>
         <nav className={shared.actions} aria-label="Análisis del plan">
           <button type="button" onClick={() => onNavigate("before-after")}><Scale size={16} aria-hidden="true" /> Antes vs. Ahora y escenarios (05B)</button>
           <button type="button" onClick={() => onNavigate("simulation")}><Play size={16} aria-hidden="true" /> Simulador 3D (09)</button>

@@ -103,3 +103,13 @@ class OptimizationMarketSale(Base):
     revenue: Mapped[Decimal] = mapped_column(Numeric(28, 8))
 
     run: Mapped[OptimizationRun] = relationship(back_populates="market_sales")
+
+
+class StochasticAnalysisRun(Base):
+    __tablename__ = "stochastic_analysis_runs"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    dataset_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("datasets.id", ondelete="CASCADE"), index=True)
+    input_snapshot: Mapped[dict[str, Any]] = mapped_column(JSONType)
+    results: Mapped[dict[str, Any]] = mapped_column(JSONType)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

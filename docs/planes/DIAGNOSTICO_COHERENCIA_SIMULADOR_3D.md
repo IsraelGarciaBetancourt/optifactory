@@ -2,6 +2,8 @@
 
 Este diagnóstico corresponde al libro de ejemplo importado que contiene las hojas `Sim_*`. Los valores de simulación marcados como propuestos en ese libro son supuestos del caso académico; no son mediciones de una fábrica.
 
+Este documento registra el diagnóstico previo a la integración 05–3D. Las corridas nuevas guardan una secuencia verificada por periodo antes de informar un plan como viable. Consulta [Unidades del proyecto](../guias/CONFIGURACION_UNIDADES.md) para el flujo vigente.
+
 ## Auditoría desde el Excel hasta el mes simulado
 
 | Dato | Fuente | Aplicación |

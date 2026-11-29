@@ -68,7 +68,8 @@ type InventoryAnalyticsPayload = {
     initial_stock_by_product: Record<string, number>;
   };
   forecast: {
-    selected_method: "holt" | "ses" | "sma" | "expected_scenarios";
+    selected_method: "holt" | "ses" | "sma" | "naive" | "expected_scenarios";
+    evaluation_periods?: number;
     selected_method_label: string;
     recommended_method: string;
     recommended_method_label: string;
@@ -189,7 +190,7 @@ export function InventoryModule() {
   const [error, setError] = useState<string | null>(null);
 
   // Forecast & Deficiency tunable controls
-  const [method, setMethod] = useState<"holt" | "ses" | "sma" | "expected_scenarios">("holt");
+  const [method, setMethod] = useState<"holt" | "ses" | "sma" | "naive" | "expected_scenarios">("holt");
   const [forecastProductFilter, setForecastProductFilter] = useState("all");
   const [alpha, setAlpha] = useState("0.35");
   const [beta, setBeta] = useState("0.20");
@@ -397,11 +398,12 @@ export function InventoryModule() {
                 <div className="planning-heading"><div><p className="eyebrow">Selección y calibración de Forecast</p><h2>¿Qué pronóstico usar para la demanda?</h2></div><span>4 modelos evaluados</span></div>
                 <div className="scenario-inputs">
                   <label>Método de pronóstico
-                    <select value={method} onChange={(e) => setMethod(e.target.value as "holt" | "ses" | "sma" | "expected_scenarios")}>
+                    <select value={method} onChange={(e) => setMethod(e.target.value as typeof method)}>
                       <option value="holt">Holt (Suavizamiento Doble con tendencia)</option>
                       <option value="ses">SES (Suavizamiento Exponencial Simple)</option>
                       <option value="sma">SMA (Media Móvil Simple)</option>
                       <option value="expected_scenarios">Demanda Esperada (6 Escenarios)</option>
+                      <option value="naive">Última observación</option>
                     </select>
                   </label>
                   <label>Serie a graficar
@@ -422,7 +424,7 @@ export function InventoryModule() {
 
               <section className="forecast-card" style={{ marginTop: 14 }}>
                 <p className="eyebrow">Criterio de selección científica</p>
-                <h2 style={{ margin: "6px 0" }}>Recomendado: {analytics.forecast.recommended_method_label}</h2>
+                <h2 style={{ margin: "6px 0" }}>{analytics.forecast.evaluation_periods === 0 ? "Comparación pendiente" : `Recomendado · ${analytics.forecast.recommended_method_label}`}</h2>
                 <p style={{ margin: 0, color: "#4b5f79" }}>{analytics.forecast.recommended_rationale}</p>
                 <p style={{ margin: "8px 0 0", fontSize: 13, color: "#4b5f79" }}>
                   Precisión histórica del pronóstico contractual del Excel (<code>Contract_Forecast</code> vs demanda escenario {data.selected_run.scenario}):{" "}
@@ -431,7 +433,7 @@ export function InventoryModule() {
               </section>
 
               <section className="planning-panel" style={{ marginTop: 14 }}>
-                <div className="planning-heading"><div><p className="eyebrow">Histórico (P1–P12) + Proyección futura</p><h2>Demanda real vs. Forecast ({forecastProductFilter === "all" ? "Total planta" : `Producto ${forecastProductFilter}`})</h2></div><span>{analytics.forecast.selected_method_label}</span></div>
+                <div className="planning-heading"><div><p className="eyebrow">Periodos del escenario y proyección</p><h2>Demanda del escenario y pronóstico ({forecastProductFilter === "all" ? "Total planta" : `Producto ${forecastProductFilter}`})</h2></div><span>{analytics.forecast.selected_method_label}</span></div>
                 <div className="inventory-chart">
                   <ResponsiveContainer width="100%" height="100%">
                     <ComposedChart data={activeForecastSeries}>
@@ -444,8 +446,8 @@ export function InventoryModule() {
                       <Line type="monotone" dataKey="forecast" name="Pronóstico (Forecast)" stroke="#0d9488" strokeWidth={2.6} dot={{ r: 3 }} />
                       {forecastProductFilter === "all" && (
                         <>
-                          <Line type="monotone" dataKey="upper_90" name="Banda sup. 90%" stroke="#94a3b8" strokeDasharray="4 4" dot={false} />
-                          <Line type="monotone" dataKey="lower_90" name="Banda inf. 90%" stroke="#94a3b8" strokeDasharray="4 4" dot={false} />
+                          <Line type="monotone" dataKey="upper_90" name="Banda superior aproximada" stroke="#94a3b8" strokeDasharray="4 4" dot={false} />
+                          <Line type="monotone" dataKey="lower_90" name="Banda inferior aproximada" stroke="#94a3b8" strokeDasharray="4 4" dot={false} />
                         </>
                       )}
                     </ComposedChart>

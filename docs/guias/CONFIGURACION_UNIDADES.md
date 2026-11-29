@@ -12,9 +12,9 @@ Las unidades se fijan como convención de OptiFactory. Se conservan los valores 
 
 ## Horizonte del plan y duración simulada
 
-El optimizador planifica 12 períodos mensuales en el caso de referencia. El simulador reproduce la producción de **un mes seleccionado**. Su ventana operativa corresponde a la menor capacidad total entre las máquinas utilizadas para esa producción. En el primer mes del caso, las 14 máquinas comparten la misma capacidad base de 529.200 s regulares (147 h) y 226.800 s extra (63 h), para una ventana de 210 h.
+El optimizador planifica 12 períodos mensuales en el caso de referencia. Las corridas nuevas verifican con el motor del 3D una ventana común de **210 h operativas por mes**, junto con los límites regular y extra de cada máquina. En el archivo de referencia, las 14 máquinas tienen una capacidad base de 529.200 s regulares (147 h) y 226.800 s extra (63 h). El 3D reproduce la secuencia guardada del mes seleccionado.
 
-El simulador divide los segundos entre 3.600 para mostrar la duración en horas. Por ejemplo, 898.180,8 s equivalen a 249,49 h. Con una ventana de 210 h, el cronograma simulado excede la disponibilidad en un 18,81 %. La duración de la animación se elige aparte. Los tiempos de paradas y cambios acumulados en varias máquinas se muestran como horas-máquina.
+El simulador divide los segundos entre 3.600 para mostrar la duración en horas. La duración de la animación se elige aparte. Los tiempos de paradas y cambios acumulados en varias máquinas se muestran como horas-máquina. El motor también permite reproducir corridas anteriores con la configuración manual del simulador.
 
 ## Corridas guardadas
 

@@ -5,12 +5,11 @@ from collections import defaultdict
 from decimal import Decimal
 from typing import Any
 
-from pyomo.environ import Binary, ConcreteModel, Constraint, NonNegativeReals, Objective, Set, SolverFactory, Var, maximize, value
-from pyomo.opt import TerminationCondition
-from pyomo.contrib.solver.common.util import NoFeasibleSolutionError
+from pyomo.environ import Binary, ConcreteModel, Constraint, NonNegativeReals, Objective, Set, Var, maximize, value
 
 from app.services.operational_assumptions import OVERSTOCK_COVERAGE_RATIO
-from app.services.production_optimization import OptimizationSolveError, ZERO
+from app.services.production_optimization import ZERO
+from app.services.solver_diagnostics import solve_with_diagnostics
 
 
 def _f(val: Decimal | int | float) -> float:
@@ -205,30 +204,7 @@ def solve_margin_plan(
         sense=maximize,
     )
 
-    solver = SolverFactory("highs")
-    solver.options["time_limit"] = time_limit
-    solver.options["mip_rel_gap"] = 0.002
-    loaded = True
-    try:
-        res = solver.solve(model, tee=False)
-    except NoFeasibleSolutionError:
-        loaded = False
-        res = solver.solve(model, tee=False, load_solutions=False)
-
-    termination = res.solver.termination_condition
-    has_feasible = loaded and value(model.objective, exception=False) is not None
-    if not has_feasible or termination not in (
-        TerminationCondition.optimal,
-        TerminationCondition.feasible,
-        TerminationCondition.maxTimeLimit,
-    ):
-        raise OptimizationSolveError(f"HiGHS no encontró solución factible en scenario_solver: {termination}.")
-
-    gap_note = (
-        f"Solución factible dentro del límite de {time_limit} s (terminación: {termination})."
-        if termination != TerminationCondition.optimal
-        else None
-    )
+    diagnostics = solve_with_diagnostics(model, label="el comparativo económico", time_limit=time_limit, relative_gap=0.002)
 
     production = {(p, t): max(0.0, float(value(model.production[p, t]))) for p in products for t in periods}
     inventory = {(p, t): max(0.0, float(value(model.inventory[p, t]))) for p in products for t in periods}
@@ -305,7 +281,7 @@ def solve_margin_plan(
         "active_lots": active_lots,
         "margin_by_period": margin_by_period,
         "cost_by_period": cost_by_period,
-        "gap_note": gap_note,
+        "solver": diagnostics,
         **kpis,
     }
 

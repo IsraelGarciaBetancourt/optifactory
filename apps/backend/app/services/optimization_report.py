@@ -48,7 +48,7 @@ def build_optimization_workbook(run: OptimizationRun) -> bytes:
     for key, val in [
         ("run_id", str(run.id)), ("dataset_id", str(run.dataset_id)), ("escenario", run.scenario),
         ("contrato", run.contract_code), ("flexibilidad", run.flexibility), ("estado", run.status),
-        ("solver", run.solver_name), ("version_solver", run.solver_version),
+        ("solver", run.solver_name), ("version_solver", run.solver_version), ("solver_status", run.solver_status),
         ("inicio", run.started_at.isoformat() if run.started_at else ""),
         ("fin", run.finished_at.isoformat() if run.finished_at else ""),
         ("alcance", "Simulación académica. Las unidades son supuestos del proyecto y no convierten los valores de origen."),
@@ -58,6 +58,8 @@ def build_optimization_workbook(run: OptimizationRun) -> bytes:
         summary.append([_safe(key), _safe(val)])
     for key, val in sorted(run.result_summary.items()):
         summary.append([_safe(key), _safe(val)])
+    if "objective_value" not in run.result_summary:
+        summary.append(["objective_value", _safe(run.objective_value)])
 
     for title, rows, fields in [
         ("Productos", run.product_plans, ("product_code", "period", "production", "contract_demand", "non_contract_sales", "ending_inventory", "contract_revenue", "non_contract_revenue", "product_cost", "holding_cost")),
@@ -68,10 +70,26 @@ def build_optimization_workbook(run: OptimizationRun) -> bytes:
         sheet.append(list(fields))
         for row in rows:
             sheet.append([_safe(getattr(row, field)) for field in fields])
+    snapshot = run.input_snapshot or {}
     inputs = workbook.create_sheet("Entradas")
     inputs.append(["Parametro", "Valor"])
-    for key, val in _flatten(run.input_snapshot or {}):
+    for key, val in _flatten(snapshot):
         inputs.append([_safe(key), _safe(val)])
+    if snapshot.get("production_schedule"):
+        schedule = workbook.create_sheet("Validacion 3D")
+        schedule.append(["Periodo", "Duración en horas", "Ventana en horas"])
+        for month in snapshot["production_schedule"]:
+            schedule.append([month["period"], month["completion"] / 3600, month["horizon"] / 3600])
+    lp = snapshot.get("lp_sensitivity") or {}
+    if lp.get("solver"):
+        for title, rows, fields in [
+            ("LP precios sombra", lp["capacities"], ("machine_code", "period", "capacity_type", "slack_seconds", "shadow_price_usd_per_second")),
+            ("LP costos reducidos", lp["reduced_costs"], ("product_code", "period", "market_code", "reduced_cost_usd_per_meter")),
+        ]:
+            sheet = workbook.create_sheet(title)
+            sheet.append(list(fields))
+            for row in rows:
+                sheet.append([_safe(row[key]) for key in fields])
     for sheet in workbook:
         sheet.freeze_panes = "A2"
         for cell in sheet[1]:
@@ -114,7 +132,7 @@ def build_optimization_pdf(run: OptimizationRun) -> bytes:
         body.append(Spacer(1, 12))
     paragraph("OptiFactory · Informe de ejecución", "Title")
     paragraph(f"Corrida {run.id} · Dataset {run.dataset_id} · Escenario {run.scenario} · Contrato {run.contract_code} · Flexibilidad {run.flexibility}")
-    paragraph(f"Estado: {run.status} · Solver: {run.solver_name} {run.solver_version or ''} · Finalizada: {run.finished_at.isoformat() if run.finished_at else 'no disponible'}")
+    paragraph(f"Estado: {run.status} · Terminación: {run.solver_status or 'no registrada'} · Solver: {run.solver_name} {run.solver_version or ''} · Finalizada: {run.finished_at.isoformat() if run.finished_at else 'no disponible'}")
     paragraph("Caso académico: los resultados son simulaciones, no resultados históricos. Las unidades son supuestos y no convierten los datos de origen.")
     paragraph("Fuente del caso de referencia: https://data.mendeley.com/datasets/ggfv832bgs/1 · CC BY 4.0")
     snapshot = run.input_snapshot or {}
@@ -128,14 +146,25 @@ def build_optimization_pdf(run: OptimizationRun) -> bytes:
     if not snapshot.get("model_data"):
         paragraph("Esta ejecución antigua no conserva una instantánea completa de coeficientes.")
     paragraph("Resumen económico y validación", "Heading2")
-    fields = [("Margen modelado", "modeled_margin"), ("Ingresos", "total_revenue"), ("Costo total", "total_cost"),
+    fields = [("Margen modelado", "modeled_margin"), ("Penalización opcional", "stockout_penalty_cost"),
+              ("Ingresos", "total_revenue"), ("Costo total", "total_cost"),
               ("Ingreso contractual", "contract_revenue"), ("Ingreso opcional", "non_contract_revenue"),
               ("Costo de producto", "product_cost"), ("Costo regular", "regular_machine_cost"),
               ("Costo extraordinario", "overtime_machine_cost"), ("Costo de inventario", "holding_cost"),
+              ("Costo de cambios", "setup_cost"), ("Costo de mantenimiento y reparaciones", "maintenance_cost"),
               ("Producción", "total_production"), ("Contrato satisfecho", "contract_demand_fulfilled"),
               ("Ventas opcionales", "non_contract_sales_accepted"), ("Utilización máxima (%)", "max_machine_utilization_pct"),
               ("Residuo máximo", "max_constraint_violation"), ("Tolerancia", "validation_tolerance")]
-    table(["Indicador", "Valor"], [[label, run.result_summary.get(key, "no disponible")] for label, key in fields])
+    economics = [[label, run.result_summary.get(key, "no disponible")] for label, key in fields]
+    economics.insert(2, ["Valor objetivo (margen menos penalización)", run.objective_value])
+    table(["Indicador", "Valor"], economics)
+    if snapshot.get("production_schedule"):
+        paragraph("Secuencia validada por el motor 3D", "Heading2")
+        paragraph(f"Cota superior del objetivo en USD: {run.result_summary.get('schedule_upper_bound')} · Brecha en USD: {run.result_summary.get('schedule_gap_usd')}")
+        table(["Periodo", "Duración en horas", "Ventana en horas"], [
+            [month["period"], round(month["completion"] / 3600, 2), round(month["horizon"] / 3600, 2)]
+            for month in snapshot["production_schedule"]
+        ])
     paragraph("Plan por producto y período", "Heading2")
     table(["Producto", "Período", "Producción", "Contrato", "Venta opcional", "Inventario", "Ingreso", "Costo producto", "Costo inventario"],
           [[row.product_code, row.period, row.production, row.contract_demand, row.non_contract_sales, row.ending_inventory,

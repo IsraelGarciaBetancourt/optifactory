@@ -8,9 +8,10 @@ from sqlalchemy.pool import StaticPool
 
 from app.db.base import Base
 from app.models import domain
-from app.models.etl import Dataset, DatasetImport
+from app.models.etl import Dataset, DatasetImport, DatasetRecord
 from app.services.production_optimization import (
     OptimizationInputError,
+    OptimizationSolveError,
     build_optimization_overview,
     create_optimization_run,
     create_contract_only_reference,
@@ -125,6 +126,62 @@ def test_create_run_rejects_unknown_scenario() -> None:
             create_optimization_run(db, scenario=99, contract_code="QF", flexibility=Decimal("0.1"))
 
 
+def test_lp_shadow_price_and_reduced_cost_match_manual_example() -> None:
+    from pyomo.environ import ConcreteModel, Constraint, NonNegativeReals, Objective, Set, Var, maximize
+    from app.services.lp_sensitivity import analyze_relaxation
+
+    model = ConcreteModel()
+    model.production = Var([("A", 1), ("B", 1)], domain=NonNegativeReals)
+    model.optional_keys = Set(dimen=3, initialize=[])
+    model.non_contract_sales = Var(model.optional_keys, domain=NonNegativeReals)
+    a, b = model.production["A", 1], model.production["B", 1]
+    model.regular_capacity = Constraint([("MX", 1)], rule=lambda *_: a + b <= 10)
+    model.overtime_capacity = Constraint([("MX", 1)], rule=lambda *_: a + b <= 20)
+    model.goal = Objective(expr=5 * a + 2 * b, sense=maximize)
+    result = analyze_relaxation(model, integrated=False)
+    assert result["solver"]["objective"] == pytest.approx(50)
+    assert [row["shadow_price_usd_per_second"] for row in result["capacities"]] == pytest.approx([5, 0])
+    assert [row["reduced_cost_usd_per_meter"] for row in result["reduced_costs"]] == pytest.approx([0, -3])
+    model.regular_capacity["MX", 1].set_value(a + b <= 11)
+    assert analyze_relaxation(model, integrated=False)["solver"]["objective"] == pytest.approx(55)
+
+
+@pytest.mark.parametrize("transfer, expected", [(1, "schedule_optimal"), (8000, "schedule_feasible"), (756000, "SCHEDULE_NOT_FOUND")])
+def test_monthly_optimization_replays_each_schedule_before_saving(transfer, expected) -> None:
+    with make_session() as db:
+        dataset = seed_optimization_dataset(db)
+        # 120 m use every second of the 210 h window, leaving no time for the entrance transfer.
+        db.execute(update(domain.operation_times).values(production_time=6300 if transfer > 1 else 1))
+        if transfer > 1:
+            db.execute(update(domain.machine_capacities).values(regular_time=529200, overtime=226800))
+            db.execute(update(domain.overtime_costs).values(cost=Decimal("0.0001")))
+        db.add(DatasetRecord(dataset_id=dataset.id, import_id=dataset.source_import_id, source_table_name="SimulationConfig",
+                             source_row=1, natural_key="simulation-v1", formula_columns=[], payload={
+                                 "transportTime": transfer, "products": [{"code": "A", "batchSize": 120,
+                                                                           "operations": [{"stage": 1, "machine": "MX"}]}],
+                             }))
+        db.commit()
+        run = create_optimization_run(db, scenario=1, contract_code="QF", flexibility=Decimal("0.1"), validate_schedule=True)
+        if expected == "SCHEDULE_NOT_FOUND":
+            with pytest.raises(OptimizationSolveError) as error:
+                execute_optimization_run(db, run.id)
+            assert error.value.code == expected
+            assert not run.product_plans
+            assert "production_schedule" not in run.input_snapshot
+            return
+
+        result = execute_optimization_run(db, run.id)
+        assert result.solver_status == expected
+        assert result.result_summary["contract_demand_fulfilled"] == 40
+        assert result.result_summary["schedule_optimality_proven"] is (expected == "schedule_optimal")
+        assert (result.result_summary["schedule_attempts"] > 1) is (transfer > 1)
+        assert result.result_summary["schedule_gap_usd"] >= (0.01 if transfer > 1 else 0)
+        schedule = result.input_snapshot["production_schedule"]
+        assert [record["period"] for record in schedule] == [1, 2]
+        assert all(0 < record["completion"] <= record["horizon"] == 210 * 3600 for record in schedule)
+        assert [record["config"]["products"][0]["quantity"] for record in schedule] == [float(row.production) for row in result.product_plans]
+
+
 def test_contract_only_reference_uses_saved_inputs_and_is_comparable() -> None:
     with make_session() as db:
         dataset = seed_optimization_dataset(db)
@@ -179,6 +236,14 @@ def test_experiment_changes_only_snapshot_coefficients() -> None:
         assert reference.input_snapshot["model_data_sha256"] == experiment.input_snapshot["model_data_sha256"]
         assert reference.result_summary["non_contract_sales_accepted"] == 0
 
+        targeted = execute_optimization_run(db, create_parameter_experiment(db, original.id, {
+            **factors, "regular_capacity_factor": Decimal("0.5"), "contract_demand_factor": Decimal("1.5"),
+            "non_contract_demand_factor": Decimal("0.25"),
+        }, capacity_machine_code="MX", capacity_period=2).id)
+        assert [(row.period, row.regular_capacity) for row in targeted.machine_plans] == [(1, 100), (2, 50)]
+        assert targeted.result_summary["contract_demand_fulfilled"] == 60
+        assert targeted.result_summary["non_contract_demand_available"] == 50
+
 
 def test_experiment_rejects_invalid_factors() -> None:
     from app.services.production_optimization import create_parameter_experiment
@@ -200,8 +265,11 @@ def test_xlsx_report_contains_run_and_inputs_and_escapes_formulas() -> None:
         snapshot["original_filename"] = "=danger"
         run.input_snapshot = snapshot
         book = load_workbook(BytesIO(build_optimization_workbook(run)), data_only=False)
-        assert book.sheetnames == ["Resumen", "Productos", "Maquinas", "Ventas", "Entradas"]
+        assert book.sheetnames[:5] == ["Resumen", "Productos", "Maquinas", "Ventas", "Entradas"]
+        assert {"LP precios sombra", "LP costos reducidos"} <= set(book.sheetnames)
         summary = dict(book["Resumen"].values)
+        assert summary["objective_value"] == pytest.approx(float(run.objective_value))
+        assert summary["modeled_margin"] - summary["stockout_penalty_cost"] == pytest.approx(summary["objective_value"])
         assert summary["run_id"] == str(run.id)
         assert summary["modeled_margin"] == pytest.approx(run.result_summary["modeled_margin"])
         inputs = dict(book["Entradas"].values)

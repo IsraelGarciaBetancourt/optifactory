@@ -1,3 +1,5 @@
+import type { SimulationConfig } from "./factory-simulation";
+
 export type OptimizationNumeric = number | string;
 
 export type ObjectiveMode = "maximize_margin";
@@ -15,6 +17,7 @@ export type OptimizationRunCreatePayload = {
   maintenance_cost_per_machine?: OptimizationNumeric;
   changeover_time_per_lot?: OptimizationNumeric;
   setup_cost_per_lot?: OptimizationNumeric;
+  validate_schedule?: boolean;
 };
 
 export type OptimizationRunSummary = {
@@ -72,7 +75,17 @@ export type OptimizationMarketSale = {
 };
 
 export type OptimizationRunDetail = OptimizationRunSummary & {
-  input_snapshot: Record<string, unknown>;
+  input_snapshot: Record<string, unknown> & {
+    machine_workload?: Array<{ machine_code: string; period: number; processing_seconds: OptimizationNumeric; setup_seconds: OptimizationNumeric }>;
+    production_activations?: Array<{ product_code: string; period: number; active: 0 | 1 }>;
+    lp_sensitivity?: {
+      error?: string;
+      solver?: { objective: number };
+      capacities?: Array<{ machine_code: string; period: number; capacity_type: string; slack_seconds: number; shadow_price_usd_per_second: number | null }>;
+      reduced_costs?: Array<{ product_code: string; period: number; market_code: string | null; reduced_cost_usd_per_meter: number | null }>;
+    };
+    production_schedule?: Array<{ period: number; horizon: number; completion: number; config: SimulationConfig | null; setup_cost: number }>;
+  };
   product_plans: OptimizationProductPlan[];
   machine_plans: OptimizationMachinePlan[];
   market_sales: OptimizationMarketSale[];

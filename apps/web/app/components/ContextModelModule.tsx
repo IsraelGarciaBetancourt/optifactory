@@ -86,7 +86,7 @@ export function ContextModule({ onNavigate }: { onNavigate: (id: string) => void
                   {!source && !sourceError && <p>Consultando el archivo activo…</p>}
                   <p role="status">{sourceError || (source && "El archivo activo tiene datos de capacidad incompletos.")}</p>
                 </>}
-                <p>Las paradas reducen la capacidad efectiva. Los cambios de formato consumen parte de ella cuando se configuran.</p>
+                <p>El plan dispone de una ventana de 210 h operativas por mes. El simulador incluye los cambios de formato y las paradas configurados.</p>
               </div>
             </article>
           </li>
@@ -135,14 +135,14 @@ export function ContextModule({ onNavigate }: { onNavigate: (id: string) => void
         <dl className={styles.checks}>
           <div>
             <dt>05 · Optimización</dt>
-            <dd>Comprueba la carga total de cada máquina en el mes. La carga se calcula multiplicando los metros de cada cable por sus segundos de proceso por metro y sumando el tiempo de preparación configurado.</dd>
+            <dd>Calcula la producción y las ventas y comprueba con el motor del 3D que todos los lotes de cada mes terminen dentro de la ventana operativa.</dd>
           </div>
           <div>
             <dt>09 · Simulador 3D</dt>
-            <dd>Calcula cuándo termina el último lote, con colas, traslados, cambios y paradas. Su ventana operativa usa la menor capacidad total entre las máquinas participantes.</dd>
+            <dd>Reproduce la secuencia guardada del mes seleccionado, con las mismas cantidades, rutas, tiempos de cambio y paradas del plan.</dd>
           </div>
         </dl>
-        <p className={styles.capacity}>El modelo repite la capacidad base del primer periodo de cada máquina. El 3D comprueba la secuencia del periodo seleccionado con la capacidad de su corrida.</p>
+        <p className={styles.capacity}>El modelo repite la capacidad base del primer periodo de cada máquina y respeta por separado los límites de tiempo regular y extraordinario.</p>
       </section>
 
       <nav className={styles.actions} aria-label="Accesos desde el contexto de la fábrica">

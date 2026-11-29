@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { FactorySimulation, validateSimulation } from "../app/lib/factory-simulation.ts";
 import { formatHours } from "../app/lib/project-units.ts";
 import { summarizeBaseCapacity } from "../app/lib/production-capacity.ts";
+import { scheduleProductionMonth } from "../app/lib/production-schedule.ts";
 
 const config = {
   transportTime: 1,
@@ -11,6 +12,25 @@ const config = {
     { code: "B", quantity: 1, batchSize: 1, arrivalInterval: 1, operations: [{ stage: 1, machine: "M1", timePerUnit: 3 }] },
   ],
 };
+
+test("la secuencia guardada conserva metros, capacidad y costos al reproducirse", async () => {
+  const { comparePresentVsOptimizedSimulation } = await import("../app/lib/factory-simulation.ts");
+  const products = [["A", 7500, 60, 42], ["B", 6000, 40, 55]].map(([code, quantity, ...times]) => ({
+    code, quantity, arrivalInterval: 300, batchSize: 750,
+    operations: times.map((timePerUnit, index) => ({ stage: index + 1, machine: `M${index + 1}`, timePerUnit })),
+  }));
+  const horizon = 210 * 3600;
+  const input = { products, transportTime: 300, changeoverTime: 2 * 3600 };
+  const machines = ["M1", "M2"].map(code => ({ code, regularCapacity: 147 * 3600, overtimeCapacity: 63 * 3600, regularRate: 0.01, overtimeRate: 0.02 }));
+  const saved = scheduleProductionMonth(input, machines, horizon, 120);
+  assert.ok(saved);
+  assert.equal(saved.setupCost, 240);
+  const replay = comparePresentVsOptimizedSimulation(saved.config, horizon, saved);
+  assert.equal(replay.optimized.makespan, saved.completion);
+  assert.equal(replay.optimized.estimatedOperationalCost, saved.setupCost);
+  assert.equal(new FactorySimulation(saved.config).advance(horizon).finishedQuantity, 13500);
+  assert.equal(scheduleProductionMonth(input, machines, 100, 120), null);
+});
 
 test("muestra la duración simulada y la ventana mensual en horas", () => {
   assert.equal(formatHours(898180.8), "249.49 h");

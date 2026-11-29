@@ -21,6 +21,7 @@ export type SimulationConfig = {
   maxLots?: number;
   materials?: Array<{ code: string; stock: number; unit: string }>;
   changeoverTime?: number;
+  countInstantChangeovers?: boolean;
   maintenanceProfile?: MaintenanceProfile;
 };
 export type LotState = {
@@ -177,7 +178,7 @@ export function checkPlanSchedule(config: SimulationConfig, plan: MonthlyMachine
 export type PlanScheduleValidation = {
   horizon: number;
   completion: number;
-  strategy: "distribuida" | "por campañas";
+  strategy: "distribuida" | "por campañas" | "guardada";
 };
 
 export function selectPlanSchedule(
@@ -324,16 +325,18 @@ export class FactorySimulation {
     if (machine.processing || !machine.queue.length || machine.state === "breakdown" || machine.state === "changeover") return;
     const nextLot = machine.queue[0];
     const coTime = this.config.changeoverTime ?? 0;
-    if (coTime > 0 && machine.lastProduct !== undefined && machine.lastProduct !== nextLot.product) {
-      machine.state = "changeover";
+    if ((coTime > 0 || this.config.countInstantChangeovers) && machine.lastProduct !== undefined && machine.lastProduct !== nextLot.product) {
       machine.changeoverCount++;
       machine.totalChangeoverTime += coTime;
       this.totalChangeovers++;
       this.totalChangeoverTime += coTime;
-      machine.lastProduct = nextLot.product;
-      this.timeline.push({ machine: machine.code, kind: "changeover", start: at, end: at + coTime, product: nextLot.product });
-      this.schedule({ time: at + coTime, type: "changeover_done", machineCode: machine.code });
-      return;
+      if (coTime > 0) {
+        machine.state = "changeover";
+        machine.lastProduct = nextLot.product;
+        this.timeline.push({ machine: machine.code, kind: "changeover", start: at, end: at + coTime, product: nextLot.product });
+        this.schedule({ time: at + coTime, type: "changeover_done", machineCode: machine.code });
+        return;
+      }
     }
     const lot = machine.queue.shift()!;
     const product = this.config.products.find((p) => p.code === lot.product)!;
@@ -553,6 +556,7 @@ export type PresentVsOptimizedSimulationReport = {
 export function comparePresentVsOptimizedSimulation(
   baseConfig: SimulationConfig,
   horizon?: number,
+  savedPlan?: { config: SimulationConfig; setupCost: number },
 ): PresentVsOptimizedSimulationReport {
   const uniqueMachines = new Set<string>();
   const machineLoads = new Map<string, number>();
@@ -590,7 +594,7 @@ export function comparePresentVsOptimizedSimulation(
     },
   };
 
-  const optimizedConfig: SimulationConfig = {
+  const optimizedConfig: SimulationConfig = savedPlan?.config ?? {
     ...baseConfig,
     changeoverTime: CHANGEOVER_TIME_IMPROVED,
     maintenanceProfile: {
@@ -609,7 +613,7 @@ export function comparePresentVsOptimizedSimulation(
   const oSnap = oSim.advance(maxAdvance);
 
   const pCost = Number((pSnap.maintenanceCost + pSnap.totalChangeovers * SETUP_COST_PER_LOT).toFixed(2));
-  const oCost = Number((oSnap.maintenanceCost + oSnap.totalChangeovers * SETUP_COST_PER_LOT).toFixed(2));
+  const oCost = Number((oSnap.maintenanceCost + (savedPlan?.setupCost ?? oSnap.totalChangeovers * SETUP_COST_PER_LOT)).toFixed(2));
   const timeSaved = Math.max(0, pSnap.time - oSnap.time);
   const costSaved = pCost - oCost;
 

@@ -267,7 +267,7 @@ El plan del caso cubre 12 meses y el 3D muestra un mes a la vez. Lee por separad
 
 Las rutas, ubicaciones y parámetros provienen de las hojas de simulación del Excel cuando están disponibles. Las asignaciones son propuestas pendientes de validación en fábrica. Si se cambia una máquina, los tramos afectados aplican el tiempo general de traslado. Si faltan las hojas, se puede revisar o editar la asignación propuesta de etapa a máquina antes de ejecutar.
 
-Muestra el modo **Antes**, que representa paradas correctivas y cambios lentos, y el modo **Ahora**, que aplica mantenimiento predictivo y cambios más rápidos.
+Muestra el modo **Ahora** para reproducir la secuencia y las condiciones de la corrida. En las corridas nuevas, verifica cuánto tardó cada mes frente a su ventana de hasta 210 horas. El modo **Antes** aplica un perfil correctivo de referencia a la misma secuencia.
 
 ### Términos para explicar
 
@@ -292,3 +292,22 @@ Cada reporte corresponde a una ejecución concreta. Comprueba que el archivo y e
 - **Supuestos.** Condiciones adoptadas por el modelo que deben tenerse en cuenta al interpretar el plan.
 
 **Transición de la demostración.** Preparar otro plan → 05 · Optimización de producción.
+
+## Evidencia para la defensa
+
+1. Usa una sola corrida para mostrar la demanda, la capacidad, el balance de inventario y el margen. En el desglose económico, comprueba que el objetivo es el margen menos la penalización opcional.
+2. Elige una máquina y un mes en «¿Cómo se calcula?». Verifica que proceso más preparación da el mismo uso total que tiempo regular más extraordinario. Si la corrida tiene secuencia 3D, reproduce ese mismo mes.
+3. Compara el estado del plan viable con su cota superior. Cuando la brecha es positiva, muestra ambos valores. Para sensibilidad, usa primero un cambio de capacidad en una sola máquina y mes. Después muestra su precio sombra en el LP e identifica la restricción y la unidad USD/s.
+4. En el 05B, explica qué se decide antes de observar el escenario y cómo se contabilizan las entregas después. Usa el análisis guardado para conservar el archivo de origen, las opciones y la semilla con los resultados.
+
+## Ética y sostenibilidad
+
+| Aspecto | Qué se puede presentar | Datos necesarios para cuantificar |
+| --- | --- | --- |
+| Energía | Tiempo de proceso, preparación y espera por máquina | Potencia en kW por estado y consumo medido en kWh |
+| Materiales y residuos | Metros de cable producidos y límites de la simulación | Receta por cable, disponibilidad, merma y destino de residuos |
+| Trabajo y seguridad | Capacidad regular y extraordinaria de maquinaria | Turnos, personal disponible, descansos y reglas aplicables |
+| Cumplimiento de contratos | Entregas obligatorias del Modelo 05 y faltantes evaluados en el 05B | Condiciones de entrega, prioridad de clientes y penalizaciones vigentes si se aplica a una empresa |
+| Transparencia | Identificador de corrida, archivo, unidades, opciones y estado del solver | Registro de procedencia para cada coeficiente de un caso real |
+
+Para estimar energía, multiplica la potencia de cada estado por sus horas y suma los resultados. Para estimar emisiones, multiplica los kWh por el factor de emisión de la fuente eléctrica. Presenta cifras ambientales cuando esos datos estén disponibles. La comparación de márgenes del caso simulado tampoco acredita beneficios históricos.

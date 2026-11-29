@@ -22,6 +22,8 @@ export type MachinePeriodPlan = {
   regular_used: MachineryNumeric;
   overtime_used: MachineryNumeric;
   total_used: MachineryNumeric;
+  processing_seconds?: MachineryNumeric | null;
+  setup_seconds?: MachineryNumeric | null;
   free_capacity: MachineryNumeric;
   utilization_pct: MachineryNumeric;
   regular_usage_pct: MachineryNumeric;

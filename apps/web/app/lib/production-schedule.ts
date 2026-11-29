@@ -1,0 +1,95 @@
+import { buildPlanSchedule, FactorySimulation, validateSimulation, type SimulationConfig } from "./factory-simulation.ts";
+
+export type ScheduledMachine = {
+  code: string;
+  regularCapacity: number;
+  overtimeCapacity: number;
+  regularRate: number;
+  overtimeRate: number;
+};
+
+function* productionOrders<T>(products: T[]): Generator<T[]> {
+  if (products.length <= 1) {
+    yield products;
+  } else if (products.length <= 4) {
+    for (const [index, first] of products.entries()) {
+      for (const tail of productionOrders(products.filter((_, other) => other !== index))) {
+        yield [first, ...tail];
+      }
+    }
+  } else {
+    yield [...products].reverse();
+    for (let index = 0; index < products.length; index++) {
+      yield [...products.slice(index), ...products.slice(0, index)];
+    }
+  }
+}
+
+export function scheduleProductionMonth(
+  config: SimulationConfig,
+  machines: ScheduledMachine[],
+  horizon: number,
+  setupRate: number,
+) {
+  if (!config.products.length) return null;
+  const { products } = config;
+  const expected = products.reduce((total, product) => total + product.quantity, 0);
+  let best = null;
+
+  function evaluate(candidate: SimulationConfig) {
+    if (validateSimulation(candidate)) return null;
+    const simulation = new FactorySimulation(candidate);
+    const result = simulation.advance(horizon);
+    if (!result.complete || Math.abs(result.finishedQuantity - expected) > 1e-6) return null;
+
+    const busy = new Map<string, number>();
+    const changes = new Map<string, number>();
+    for (const interval of simulation.getTimeline()) {
+      if (interval.kind === "breakdown") continue;
+      const duration = interval.end - interval.start;
+      busy.set(interval.machine, (busy.get(interval.machine) ?? 0) + duration);
+      if (interval.kind === "changeover") changes.set(interval.machine, (changes.get(interval.machine) ?? 0) + duration);
+    }
+
+    const usage: Record<string, { regular: number; overtime: number; changeover: number }> = Object.create(null);
+    let usageCost = 0;
+    for (const machine of machines) {
+      const time = busy.get(machine.code) ?? 0;
+      if (time > machine.regularCapacity + machine.overtimeCapacity + 1e-6) return null;
+      const regular = Math.min(time, machine.regularCapacity);
+      const overtime = Math.min(machine.overtimeCapacity, Math.max(0, time - regular));
+      usage[machine.code] = { regular, overtime, changeover: changes.get(machine.code) ?? 0 };
+      usageCost += regular * machine.regularRate + overtime * machine.overtimeRate;
+    }
+    const setupCost = result.totalChangeovers * setupRate;
+    const repairCost = result.maintenanceCost;
+    return { config: candidate, completion: result.time, usage, setupCost, repairCost, cost: usageCost + setupCost + repairCost };
+  }
+
+  for (const order of productionOrders(products)) {
+    for (const factor of [1, 0.5, 2, 4]) {
+      const sized = buildPlanSchedule({
+        ...config,
+        countInstantChangeovers: setupRate > 0,
+        products: order.map((product) => ({ ...product, batchSize: product.batchSize * factor })),
+      });
+      let release = 0;
+      const campaign = sized.products.map((product, index) => {
+        const firstArrival = Math.max(release, order[index].firstArrival ?? 0);
+        const arrivalInterval = Math.max(config.transportTime, order[index].arrivalInterval);
+        release = firstArrival + Math.ceil(product.quantity / product.batchSize) * arrivalInterval;
+        return { ...product, firstArrival, arrivalInterval };
+      });
+      const distributed = sized.products.map((product, index) => ({
+        ...product,
+        firstArrival: Math.max(product.firstArrival ?? 0, order[index].firstArrival ?? 0),
+        arrivalInterval: Math.max(product.arrivalInterval, order[index].arrivalInterval),
+      }));
+      for (const proposed of [distributed, campaign]) {
+        const result = evaluate({ ...sized, products: proposed });
+        if (result && (!best || result.cost < best.cost - 1e-7 || (Math.abs(result.cost - best.cost) <= 1e-7 && result.completion < best.completion))) best = result;
+      }
+    }
+  }
+  return best;
+}

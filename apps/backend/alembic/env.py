@@ -12,7 +12,7 @@ sys.path.insert(0, str(backend_root))
 
 from app.config import get_settings  # noqa: E402
 from app.db.base import Base  # noqa: E402
-from app.models import domain, etl  # noqa: F401, E402
+from app.models import domain, etl, optimization  # noqa: F401, E402
 from app.models.project_settings import ProjectUnits  # noqa: F401, E402
 from app.models.user import User  # noqa: F401, E402
 

@@ -19,7 +19,7 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-2.5-flash"
 
     openrouter_api_key: str = ""
-    openrouter_model: str = "~openai/gpt-luna-latest"
+    openrouter_model: str = "openai/gpt-6-luna"
 
     # Auth / JWT
     jwt_secret_key: str = "change_me_super_secret_key_at_least_32_chars_long"
