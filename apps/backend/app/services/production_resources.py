@@ -4,7 +4,7 @@ import re
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import and_, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
 from app.models import domain
@@ -39,6 +39,14 @@ def build_production_resources_overview(db: Session) -> dict[str, Any]:
     stage_values = sorted(
         db.scalars(select(domain.stages.c.stage).where(domain.stages.c.dataset_id == dataset_id)).all()
     )
+    scenario_count = db.scalar(
+        select(func.count()).select_from(domain.scenarios).where(domain.scenarios.c.dataset_id == dataset_id)
+    ) or 0
+    product_parameters = db.execute(
+        select(domain.product_lot_costs.c.minimum_lot_size, domain.product_lot_costs.c.initial_end_stock)
+        .where(domain.product_lot_costs.c.dataset_id == dataset_id)
+    ).all()
+    has_complete_product_parameters = bool(product_parameters) and len(product_parameters) == len(product_codes)
 
     route_rows = db.execute(
         select(
@@ -168,6 +176,10 @@ def build_production_resources_overview(db: Session) -> dict[str, Any]:
             "machine_count": len(machine_codes),
             "stage_count": len(stage_values),
             "period_count": len(period_values),
+            "scenario_count": scenario_count,
+            "min_lot_size": min(row.minimum_lot_size for row in product_parameters) if has_complete_product_parameters else None,
+            "max_lot_size": max(row.minimum_lot_size for row in product_parameters) if has_complete_product_parameters else None,
+            "initial_inventory": sum((row.initial_end_stock for row in product_parameters), Decimal("0")) if has_complete_product_parameters else None,
             "route_relation_count": len(route_rows),
             "compatibility_count": len(product_machine_rows),
             "processing_time_count": processing_time_count,

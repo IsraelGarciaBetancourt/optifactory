@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { authenticatedFetch } from "./lib/api";
-import { timeLabels, quantityLabels, type ProjectUnits } from "./lib/project-units";
+import { projectUnits, quantityLabels, timeLabels } from "./lib/project-units";
 import { SettingsModule } from "./components/SettingsModule";
 import { Cable, ChevronRight, Menu, Settings2, X, LogOut, Loader2 } from "lucide-react";
 
-import { ContextModule, ModelModule } from "./components/ContextModelModule";
+import { ContextModule } from "./components/ContextModelModule";
+import { ModelModule } from "./components/ModelModule";
 import { EtlModule } from "./components/EtlModule";
 import { DemandSalesModule } from "./components/DemandSalesModule";
 import { EconomicAnalysisModule } from "./components/EconomicAnalysisModule";
@@ -22,18 +22,10 @@ import { CuyAssistantWidget } from "./components/CuyAssistantWidget";
 import { LoginPage } from "./components/LoginPage";
 import { useAuth } from "./lib/auth-context";
 import { modules } from "./lib/modules";
-import { ModuleNavigationContext } from "./components/ModuleGuide";
+import { ModuleNavigationContext } from "./components/ModuleRecovery";
 
 export default function Home() {
   const { isLoading, isAuthenticated, user, logout } = useAuth();
-  const [units, setUnits] = useState<ProjectUnits | null>(null);
-  useEffect(() => {
-    if (!isAuthenticated) { setUnits(null); return; }
-    let active = true;
-    authenticatedFetch(`${process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000/api/v1"}/settings/units`, { cache: "no-store" })
-      .then((res) => res.ok ? res.json() : Promise.reject()).then((data: ProjectUnits) => { if (active) setUnits(data); }).catch(() => { if (active) setUnits(null); });
-    return () => { active = false; };
-  }, [isAuthenticated]);
   const navigationDialog = useRef<HTMLDialogElement>(null);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isCompact, setIsCompact] = useState(false);
@@ -139,8 +131,8 @@ export default function Home() {
       </header>
 
       <main id="module-content" className="dashboard-content" tabIndex={-1}>
-        {units && active.id !== "settings" && <p className="project-units-indicator">Unidades del proyecto: USD · tiempo: {timeLabels[units.time_unit] ?? "Sin confirmar"} · cantidad: {quantityLabels[units.quantity_unit] ?? "Sin confirmar"}. Cada plan conserva las unidades con las que se calculó.</p>}
-        {active.id === "settings" ? <SettingsModule onSaved={setUnits} /> : active.id === "context" ? <ContextModule onNavigate={selectModule} /> : active.id === "model" ? <ModelModule /> : active.id === "etl" ? <EtlModule /> : active.id === "products" ? <ProductsMachineryModule /> : active.id === "demand" ? <DemandSalesModule /> : active.id === "costs" ? <EconomicAnalysisModule /> : active.id === "optimization" ? <ProductionOptimizationModule onNavigate={selectModule} /> : active.id === "before-after" ? <BeforeAfterStochasticModule onNavigate={selectModule} /> : active.id === "planning" ? <MachineryPlanningModule /> : active.id === "inventory" ? <InventoryModule /> : active.id === "simulation" ? <FactoryVisualizationModule /> : active.id === "scenarios" ? <ScenarioReportsModule key="scenarios" mode="scenarios" /> : active.id === "reports" ? <ScenarioReportsModule key="reports" mode="reports" /> : <ModulePlaceholder module={active} />}
+        {active.id !== "settings" && <p className="project-units-indicator">Unidades del proyecto: {projectUnits.currency} · {quantityLabels[projectUnits.quantity_unit]} de cable · {timeLabels[projectUnits.time_unit]} de proceso y capacidad</p>}
+        {active.id === "settings" ? <SettingsModule /> : active.id === "context" ? <ContextModule onNavigate={selectModule} /> : active.id === "model" ? <ModelModule onNavigate={selectModule} /> : active.id === "etl" ? <EtlModule /> : active.id === "products" ? <ProductsMachineryModule /> : active.id === "demand" ? <DemandSalesModule /> : active.id === "costs" ? <EconomicAnalysisModule /> : active.id === "optimization" ? <ProductionOptimizationModule onNavigate={selectModule} /> : active.id === "before-after" ? <BeforeAfterStochasticModule onNavigate={selectModule} /> : active.id === "planning" ? <MachineryPlanningModule /> : active.id === "inventory" ? <InventoryModule /> : active.id === "simulation" ? <FactoryVisualizationModule /> : active.id === "scenarios" ? <ScenarioReportsModule key="scenarios" mode="scenarios" /> : active.id === "reports" ? <ScenarioReportsModule key="reports" mode="reports" /> : <ModulePlaceholder module={active} />}
       </main>
     </section>
     <CuyAssistantWidget activeModule={active.id} />

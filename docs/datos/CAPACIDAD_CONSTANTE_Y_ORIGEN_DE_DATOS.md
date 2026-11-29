@@ -57,7 +57,7 @@ En este archivo concreto, las 14 máquinas tienen los mismos valores de capacida
 
 **La elección del primer período es un supuesto del proyecto.** No se ha demostrado que ese período represente la capacidad nominal instalada ni una disponibilidad típica de la planta. Si se dispone de una ficha técnica o el docente indica otro valor de referencia, habrá que revisar el supuesto y volver a calcular los resultados.
 
-La unidad física de `Regular time`, `Overtime` y los tiempos de proceso **no está confirmada**. Por tanto, no se debe afirmar que estos valores son horas, minutos o segundos, ni interpretarlos como unidades de cable producidas.
+El proyecto interpreta `Regular time` y `Overtime` como segundos y el tiempo de proceso como segundos por metro de cable. Con esta convención, que conserva las cifras del archivo, el primer período tiene 147 h regulares y 63 h extraordinarias por máquina. La fuente deja la unidad física sin confirmar. [Unidades del proyecto](../guias/CONFIGURACION_UNIDADES.md)
 
 ## 4. Cómo usa el modelo la capacidad
 

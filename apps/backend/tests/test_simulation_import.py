@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.db.base import Base
 from app.etl.service import build_workbook_preview, process_import
 from app.etl.simulation_data import SHEETS
-from app.models.etl import DatasetImport, DatasetRecord
+from app.models.etl import DatasetImport, DatasetRecord, ImportValidationIssue
 from app.schemas.production_resources import ProductionResourcesOverviewResponse
 from app.services.production_resources import build_production_resources_overview
 
@@ -71,6 +71,10 @@ def test_detects_validates_persists_and_exposes_simulation_data(tmp_path: Path):
         record = db.scalar(select(DatasetRecord).where(DatasetRecord.source_table_name == "SimulationConfig"))
         assert record.dataset_id is not None
         overview = build_production_resources_overview(db)
+        assert overview["summary"]["scenario_count"] == 6
+        assert overview["summary"]["min_lot_size"] == 5000
+        assert overview["summary"]["max_lot_size"] == 18000
+        assert overview["summary"]["initial_inventory"] == 48953
         simulation = ProductionResourcesOverviewResponse.model_validate(overview).simulation
         assert len(simulation["products"]) == 5
         assert len(simulation["machines"]) == 14
@@ -79,6 +83,39 @@ def test_detects_validates_persists_and_exposes_simulation_data(tmp_path: Path):
         assert a["operations"][1]["transferTime"] == "2"
         assert a["materials"][0]["material"] == "MP"
         assert simulation["materials"][0]["stock"] == "1000"
+
+
+def test_simulation_route_requires_all_the_machines_used_by_the_optimizer(tmp_path: Path):
+    path = fixture_workbook(tmp_path / "duplicated-route.xlsx")
+    book = load_workbook(path)
+    route = book["Sim_Rutas"]
+    route["D6"] = route["D7"].value
+    route["E6"] = route["E7"].value
+    book.save(path)
+    preview = build_workbook_preview(path)
+    assert not preview["can_confirm"]
+    assert any("debe usar una sola vez cada máquina" in issue["message"] for issue in preview["issues"])
+    db, item = import_workbook(path)
+    with db:
+        assert item.status == "failed"
+
+
+@pytest.mark.parametrize(("sheet", "cells", "rule"), [
+    ("Operations", ["A2", "B2", "C2", "D2"], "MISSING_MACHINE_CAPACITY"),
+    ("Sales", ["A2", "B2", "C2", "D2"], "MISSING_DEMAND_PRICE"),
+    ("Sales", ["L2", "M2", "N2", "O2", "P2", "Q2"], "MISSING_DEMAND_PRICE"),
+])
+def test_import_blocks_missing_inputs_required_by_the_optimizer(tmp_path: Path, sheet, cells, rule):
+    path = tmp_path / "missing-data.xlsx"
+    book = load_workbook(SOURCE, data_only=True)
+    for cell in cells:
+        book[sheet][cell] = None
+    book.save(path)
+    db, item = import_workbook(path)
+    with db:
+        assert item.status == "failed"
+        codes = db.scalars(select(ImportValidationIssue.rule_code).where(ImportValidationIssue.import_id == item.id))
+        assert rule in codes
 
 
 @pytest.mark.parametrize("sheet,cell,value", [

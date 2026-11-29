@@ -58,6 +58,10 @@ export type ProductionResourcesOverview = {
     machine_count: number;
     stage_count: number;
     period_count: number;
+    scenario_count: number;
+    min_lot_size?: NumericValue | null;
+    max_lot_size?: NumericValue | null;
+    initial_inventory?: NumericValue | null;
     route_relation_count: number;
     compatibility_count: number;
     processing_time_count: number;

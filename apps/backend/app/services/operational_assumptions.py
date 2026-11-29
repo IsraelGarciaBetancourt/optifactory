@@ -29,7 +29,7 @@ MAINTENANCE_PROFILES: dict[str, dict[str, Any]] = {
     },
 }
 
-CHANGEOVER_TIME_PRESENT = Decimal("14400")   # u. de tiempo del dataset (~4 h si la unidad es segundos)
+CHANGEOVER_TIME_PRESENT = Decimal("14400")   # 4 h en segundos
 CHANGEOVER_TIME_IMPROVED = Decimal("7200")   # ~2 h (SMED)
 SETUP_COST_PER_LOT = Decimal("120")
 REACTIVE_CAPTURE_PCT = Decimal("85")

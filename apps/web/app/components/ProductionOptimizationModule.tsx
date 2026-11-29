@@ -1,7 +1,6 @@
 "use client";
 
-import { FocusBanner } from "./FocusBanner";
-import { ModuleGuide, ModuleRecovery } from "./ModuleGuide";
+import { ModuleRecovery } from "./ModuleRecovery";
 import { authenticatedFetch } from "../lib/api";
 import { useAuth } from "../lib/auth-context";
 import { MAINTENANCE_PROFILES } from "../lib/operational-assumptions";
@@ -34,7 +33,7 @@ import {
   YAxis,
 } from "recharts";
 
-import { timeLabels, quantityLabels, type ProjectUnits } from "../lib/project-units";
+import { projectUnits, quantityLabels, timeLabels, type ProjectUnits } from "../lib/project-units";
 import { RunExplanation } from "./RunExplanation";
 
 import type {
@@ -231,10 +230,11 @@ export function ProductionOptimizationModule({ onNavigate }: { onNavigate?: (id:
     return [...run.machine_plans].sort((a, b) => numeric(b.utilization_pct) - numeric(a.utilization_pct)).slice(0, 12);
   }, [run]);
 
-  const selectedContractTerm = overview?.contract_terms.find((item) => termKey(item) === selectedTerm);
   const summary = run?.result_summary ?? {};
   const isWorking = run && ["queued", "running"].includes(run.status);
   const runObjectiveLabel = "Maximización de margen";
+  const savedUnits = run?.input_snapshot.units as ProjectUnits | undefined;
+  const hasCurrentUnits = savedUnits?.time_unit === projectUnits.time_unit && savedUnits?.quantity_unit === projectUnits.quantity_unit;
 
   return (
     <div className="module-view optimization-module-view">
@@ -246,8 +246,6 @@ export function ProductionOptimizationModule({ onNavigate }: { onNavigate?: (id:
         </div>
         <span className="module-status available"><span className="connection-dot" />Operativo · Maximizar margen</span>
       </section>
-      <ModuleGuide moduleId="optimization" />
-      <FocusBanner />
 
       {!canEdit && <section className="data-caveat"><div><strong>Acceso de consulta</strong><p>Solo un administrador puede iniciar optimizaciones o referencias.</p></div></section>}
       {overview && (
@@ -342,7 +340,7 @@ export function ProductionOptimizationModule({ onNavigate }: { onNavigate?: (id:
                     <input type="number" min="0" step="50" value={maintenanceCostPerMachine} onChange={(e) => setMaintenanceCostPerMachine(e.target.value)} />
                   </label>
                   <label>
-                    Tiempo de cambio / lote
+                    Tiempo de cambio por lote (s)
                     <input type="number" min="0" step="100" value={changeoverTimePerLot} onChange={(e) => setChangeoverTimePerLot(e.target.value)} />
                   </label>
                   <label>
@@ -362,15 +360,6 @@ export function ProductionOptimizationModule({ onNavigate }: { onNavigate?: (id:
             </div>
           </section>
 
-          <section className="optimization-assumption">
-            <BadgeDollarSign size={18} />
-            <p>
-              <strong>Resultados en USD.</strong> La moneda es un supuesto del proyecto. La capacidad regular y extraordinaria
-              de cada máquina se mantiene constante con los valores del primer periodo. El archivo fuente no confirma la unidad física de tiempo.
-            </p>
-            <span>HiGHS + Pyomo</span>
-          </section>
-
           {run && (
             <>
               <div className="optimization-step-heading">
@@ -387,10 +376,11 @@ export function ProductionOptimizationModule({ onNavigate }: { onNavigate?: (id:
           )}
           {run && (
             <p className="project-units-indicator">
-              Unidades registradas en esta corrida:{" "}
-              {run.input_snapshot.units
-                ? `USD · tiempo: ${timeLabels[(run.input_snapshot.units as ProjectUnits).time_unit] ?? "Sin confirmar"} · cantidad: ${quantityLabels[(run.input_snapshot.units as ProjectUnits).quantity_unit] ?? "Sin confirmar"}`
-                : "no registradas; la corrida es anterior a la configuración"}.
+              {hasCurrentUnits ? "Unidades de la corrida" : "Registro original de unidades"}:{" "}
+              {savedUnits
+                ? `${savedUnits.currency} · ${quantityLabels[savedUnits.quantity_unit] ?? "Sin confirmar"} · ${timeLabels[savedUnits.time_unit] ?? "Sin confirmar"}`
+                : "sin registro"}.
+              {!hasCurrentUnits && " La vista aplica las unidades vigentes del proyecto."}
             </p>
           )}
           {run?.status === "succeeded" && run.input_snapshot.capacity_policy !== "first_period_constant_per_machine" && (
@@ -407,7 +397,7 @@ export function ProductionOptimizationModule({ onNavigate }: { onNavigate?: (id:
             <>
               <section className="resource-metric-grid optimization-metrics">
                 <OptimizationMetric icon={<BadgeDollarSign size={19} />} label="Margen previsto del plan" value={usd(summary.modeled_margin)} detail={`Ingresos ${usd(summary.total_revenue)} · Costos ${usd(summary.total_cost)}`} />
-                <OptimizationMetric icon={<Factory size={19} />} label="Producción total" value={number(summary.total_production, 0)} detail={`${number(summary.contract_demand_fulfilled, 0)} contractuales`} />
+                <OptimizationMetric icon={<Factory size={19} />} label="Producción total (m)" value={number(summary.total_production, 0)} detail={`${number(summary.contract_demand_fulfilled, 0)} m contractuales`} />
                 <OptimizationMetric icon={<TrendingUp size={19} />} label="Demanda sin contrato atendida" value={percent(summary.non_contract_service_rate_pct)} detail={`${number(summary.non_contract_sales_accepted, 0)} de ${number(summary.non_contract_demand_available, 0)}`} />
                 <OptimizationMetric icon={<Gauge size={19} />} label="Máxima utilización" value={percent(summary.max_machine_utilization_pct)} detail={`${number(summary.active_lots_count ?? 0, 0)} lotes activos`} />
               </section>
@@ -507,7 +497,7 @@ export function ProductionOptimizationModule({ onNavigate }: { onNavigate?: (id:
                 <div className="optimization-panel-heading"><div><p className="eyebrow">Decisiones del modelo</p><h2>Plan por producto y periodo</h2></div><span>{run.product_plans.length} registros</span></div>
                 <div className="resource-table optimization-table">
                   <table>
-                    <thead><tr><th scope="col">Periodo</th><th scope="col">Producto</th><th scope="col">Producción</th><th scope="col">Contrato</th><th scope="col">Sin contrato</th><th scope="col">Inventario final</th><th scope="col">Ingreso total</th></tr></thead>
+                    <thead><tr><th scope="col">Periodo</th><th scope="col">Producto</th><th scope="col">Producción (m)</th><th scope="col">Contrato</th><th scope="col">Sin contrato</th><th scope="col">Inventario final</th><th scope="col">Ingreso total</th></tr></thead>
                     <tbody>{run.product_plans.map((item) => <tr key={`${item.product_code}-${item.period}`}><td>{item.period}</td><td><span className="table-code">{item.product_code}</span></td><td>{number(item.production, 0)}</td><td>{number(item.contract_demand, 0)}</td><td>{number(item.non_contract_sales, 0)}</td><td>{number(item.ending_inventory, 0)}</td><td>{usd(numeric(item.contract_revenue) + numeric(item.non_contract_revenue))}</td></tr>)}</tbody>
                   </table>
                 </div>
@@ -517,7 +507,7 @@ export function ProductionOptimizationModule({ onNavigate }: { onNavigate?: (id:
                 <div className="optimization-panel-heading"><div><p className="eyebrow">Uso de capacidad</p><h2>Mayores utilizaciones de máquina</h2></div><span>12 valores más altos</span></div>
                 <div className="resource-table optimization-table">
                   <table>
-                    <thead><tr><th scope="col">Máquina</th><th scope="col">Periodo</th><th scope="col">Uso regular</th><th scope="col">Uso extra</th><th scope="col">Utilización</th><th scope="col">Costo</th></tr></thead>
+                    <thead><tr><th scope="col">Máquina</th><th scope="col">Periodo</th><th scope="col">Uso regular (s)</th><th scope="col">Uso extra (s)</th><th scope="col">Utilización</th><th scope="col">Costo</th></tr></thead>
                     <tbody>{bottlenecks.map((item) => <tr key={`${item.machine_code}-${item.period}`}><td><span className="table-code">{item.machine_code}</span></td><td>{item.period}</td><td>{number(item.regular_used)}</td><td>{number(item.overtime_used)}</td><td><span className={`utilization-pill ${numeric(item.utilization_pct) >= 90 ? "critical" : ""}`}>{percent(item.utilization_pct)}</span></td><td>{usd(item.machine_cost)}</td></tr>)}</tbody>
                   </table>
                 </div>
@@ -546,13 +536,6 @@ export function ProductionOptimizationModule({ onNavigate }: { onNavigate?: (id:
             </div>
           </section>
 
-          <section className="data-caveat">
-            <AlertTriangle size={18} />
-            <div>
-              <strong>Resultado de planificación, no ejecución histórica</strong>
-              <p>El plan es óptimo para el escenario y los supuestos seleccionados. No demuestra producción ni utilidad real. La condición ({run?.contract_code ?? selectedContractTerm?.contract_code ?? "—"}) aplica su descuento manteniendo la demanda contractual obligatoria.</p>
-            </div>
-          </section>
         </>
       )}
     </div>

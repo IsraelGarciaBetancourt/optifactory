@@ -65,8 +65,8 @@ ventas_contractuales = demanda_contractual
   un supuesto de trabajo, no una medición confirmada de capacidad nominal.
 - El Excel conserva disponibilidades variables y no se modifica. El modelo
   aplica `producción × tiempo de proceso <= capacidad disponible`.
-- La unidad física no está confirmada; la interfaz no la presenta como horas,
-  minutos o segundos.
+- El proyecto interpreta la capacidad en segundos y el tiempo de proceso en
+  segundos por metro. El simulador muestra duraciones en horas.
 
 ## A07 — Naturaleza del modelo
 

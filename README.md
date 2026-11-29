@@ -265,10 +265,10 @@ publicado en Mendeley Data bajo licencia CC BY 4.0:
 - <https://doi.org/10.17632/ggfv832bgs.1>
 
 El archivo contiene datos agregados de productos, máquinas, capacidades,
-costos, precios y demanda por escenarios. Las unidades económicas y de tiempo
-no están declaradas por la fuente. Por decisión del proyecto, el sistema
-muestra los valores económicos en USD sin convertir los datos originales; la
-unidad física de tiempos y capacidades continúa marcada como no confirmada.
+costos, precios y demanda por escenarios. OptiFactory interpreta las cantidades
+de cable en metros, los importes en USD y los tiempos y las capacidades en segundos.
+El simulador 3D muestra en horas la duración del mes seleccionado. Esta convención
+conserva los valores numéricos del archivo. Consulta las [unidades del proyecto](docs/guias/CONFIGURACION_UNIDADES.md).
 
 ## Documentación adicional
 

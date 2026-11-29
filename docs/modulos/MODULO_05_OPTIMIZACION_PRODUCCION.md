@@ -105,13 +105,13 @@ cumplirse completamente. La demanda no contractual es una decisión del modelo.
   `precio base × (1 - descuento)`.
 - La flexibilidad identifica la condición contractual seleccionada, pero no
   reduce la demanda obligatoria.
-- El costo de producto se aplica a cada unidad producida.
+- El costo de producto se aplica a cada metro de cable producido.
 - El costo regular de máquina se aplica al uso regular calculado.
 - `incremental_cost = 0.25` se interpreta como recargo relativo del 25% sobre
   el costo de máquina cuando se usa capacidad extraordinaria.
 - El costo de almacenamiento se aplica al inventario final de cada periodo.
-- Tiempos y capacidades se operan en su escala numérica fuente compatible. La
-  unidad física sigue sin confirmarse y no se rotula como horas o segundos.
+- El proyecto interpreta los tiempos y las capacidades en segundos. Los
+  tiempos de proceso por longitud se expresan en segundos por metro.
 
 Estas reglas están registradas también en
 [`optimization-assumptions.md`](../guias/optimization-assumptions.md).

@@ -1,5 +1,5 @@
 "use client";
-import { ModuleGuide, ModuleRecovery } from "./ModuleGuide";
+import { ModuleRecovery } from "./ModuleRecovery";
 
 import { useCallback, useEffect, useState } from "react";
 import { Activity, BarChart3, Sparkles } from "lucide-react";
@@ -97,7 +97,6 @@ export function ScenarioReportsModule({ mode }: { mode: "scenarios" | "reports" 
   const runs = overview?.recent_runs.filter((run) => run.status === "succeeded" && (mode === "reports" || run.result_summary.plan_type !== "contract_only")) ?? [];
   return <div className={`module-view ${mode === "scenarios" ? "assistant-module" : ""}`}>
     <section className="module-hero"><div className="module-hero-copy"><p className="eyebrow">{mode === "scenarios" ? "Módulo 08" : "Módulo 10"}</p><div className="module-title-row"><span>{mode === "scenarios" ? <Sparkles size={23} /> : <BarChart3 size={23} />}</span><h1>{mode === "scenarios" ? "Asistente" : "Resultados y reportes"}</h1></div><p>{mode === "scenarios" ? "Entiende tu plan de producción y explora qué pasaría si cambian sus condiciones." : "Consulta y exporta los datos de una ejecución guardada."}</p></div></section>
-    <ModuleGuide moduleId={mode === "scenarios" ? "scenarios" : "reports"} />
     {mode === "scenarios" && !canEdit && <section className="data-caveat"><div><strong>Acceso de consulta</strong><p>Solo un administrador puede iniciar simulaciones o consultas al asistente.</p></div></section>}
     {error && <section className="resource-state error" role="alert">{error}</section>}
     {error && <ModuleRecovery needsPlan={true} />}

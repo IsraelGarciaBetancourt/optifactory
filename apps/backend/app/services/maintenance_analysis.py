@@ -362,15 +362,15 @@ def build_maintenance_analysis(
         {
             "variable": "Uso de tiempo extraordinario",
             "category": "Costos de planta",
-            "measured_exposure": f"{total_overtime_fleet:,.0f} u. tiempo ({summary.get('overtime_machine_cost', 0):,.2f} USD)",
+            "measured_exposure": f"{total_overtime_fleet:,.0f} s acumulados ({summary.get('overtime_machine_cost', 0):,.2f} USD)",
             "severity": "Alta" if total_overtime_fleet > 0.1 * total_fleet_used else ("Media" if total_overtime_fleet > 0 else "Baja"),
-            "economic_impact": "Incrementa tarifa horaria de máquina (+recargo extra) y acelera fatiga mecánica.",
+            "economic_impact": "Incrementa la tarifa de uso de máquina por el recargo de tiempo extra y acelera la fatiga mecánica.",
             "mitigation": "Reprogramar lotes hacia periodos regulares o aplicar mantenimiento predictivo.",
         },
         {
             "variable": "Tiempos de cambio de formato (Changeover / Setup)",
             "category": "Operaciones y lotes",
-            "measured_exposure": f"{total_changeovers} cambios ({total_changeover_time:,.0f} u. tiempo · ${total_changeover_cost:,.2f})",
+            "measured_exposure": f"{total_changeovers} cambios ({total_changeover_time:,.0f} s acumulados · ${total_changeover_cost:,.2f})",
             "severity": "Alta" if (total_changeover_time / max(1.0, total_fleet_cap) * 100.0) > 5 else "Media",
             "economic_impact": "Consume tiempo productivo neto y genera costos fijos por activación de lote.",
             "mitigation": "Agrupar campañas por familia de cable y respetar lotes mínimos óptimos (L_p).",

@@ -1,13 +1,13 @@
 "use client";
 
-import { ModuleGuide, ModuleRecovery } from "./ModuleGuide";
+import { ModuleRecovery } from "./ModuleRecovery";
 
 import { authenticatedFetch } from "../lib/api";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import {
-  AlertTriangle, BadgeDollarSign, Boxes, CircleDollarSign, Database,
+  AlertTriangle, Boxes, CircleDollarSign, Database,
   Factory, RefreshCw, Scale, TrendingUp,
 } from "lucide-react";
 import {
@@ -169,13 +169,8 @@ export function EconomicAnalysisModule() {
       <div className="module-hero-copy"><p className="eyebrow">Módulo 04</p><div className="module-title-row"><span><CircleDollarSign size={23} /></span><h1>Costos e ingresos previstos</h1></div><p>Descubre cuánto queda de cada venta después de cubrir el costo del producto y compara las condiciones de venta.</p></div>
       <span className="module-status available"><span className="connection-dot" />Operativo</span>
     </section>
-    <ModuleGuide moduleId="costs" />
 
     {data && <section className="active-source-strip"><Database size={17} /><div><small>Archivo activo</small><strong>{data.dataset.original_filename}</strong></div><span>{data.dataset.version}</span><span>Actualizado {formatDate(data.dataset.created_at)}</span><button type="button" onClick={loadEconomicData} disabled={isLoading} aria-label="Actualizar módulo"><RefreshCw size={16} className={isLoading ? "is-spinning" : ""} /></button></section>}
-
-    {data && <section className="economic-guide"><div><strong>¿Cómo leer este módulo?</strong><p>Elige un producto y compara su precio con su costo. La diferencia es el <b>margen directo por unidad</b>.</p></div><div className="economic-formula"><span>Precio de venta</span><b>−</b><span>Costo del producto</span><b>=</b><span>Margen directo</span></div><p>Este margen aún no descuenta máquinas, almacenamiento ni otros gastos; por eso no representa la ganancia final.</p></section>}
-
-    {data && <section className="currency-assumption"><BadgeDollarSign size={19} /><div><strong>Moneda de trabajo: dólares estadounidenses (USD)</strong><p>{data.assumptions.currency_note} Los valores originales de PostgreSQL permanecen sin cambios.</p></div><span>Supuesto del proyecto</span></section>}
 
     <section className="resource-metric-grid" aria-label="Resumen económico">
       <EconomicMetric icon={<Boxes size={19} />} label="Costo promedio por producto" value={data ? usd(data.summary.average_product_cost, 4) : undefined} detail={`${data?.summary.product_count ?? 0} productos`} loading={isLoading} />
@@ -198,8 +193,6 @@ export function EconomicAnalysisModule() {
       {activeTab === "margins" && <NonContractMarginView data={data} products={products} markets={markets} product={product} market={market} scenario={scenario} rows={nonContractRows} onProduct={setProduct} onMarket={setMarket} onScenario={setScenario} />}
       {activeTab === "contracts" && <ContractEconomicsView data={data} customers={contractCustomers} products={contractProducts} terms={customerTerms} customer={contractCustomer} product={contractProduct} scenario={scenario} selectedTermKey={contractTermKey} rows={contractRows} onCustomer={setContractCustomer} onProduct={setContractProduct} onScenario={setScenario} onTerm={setContractTermKey} />}
       {activeTab === "parameters" && <CostParametersView data={data} />}
-
-      <section className="data-caveat economic-caveat"><AlertTriangle size={18} /><div><strong>Margen directo, no utilidad neta</strong><p>El margen mostrado resta únicamente el costo de producto al precio. No incluye costos de máquina, capacidad adicional, inventario, impuestos ni otros gastos. Esos parámetros se muestran separados para evitar doble conteo y se integrarán cuando exista un plan de producción.</p></div></section>
     </>}
   </div>;
 }
@@ -222,10 +215,9 @@ function NonContractMarginView({ data, products, markets, product, market, scena
   return <section className="economic-panel">
     <EconomicHeading eyebrow="Oportunidad de mercado" title="Ventas libres" description="Explora las ventas opcionales. Selecciona un producto, mercado y escenario para ver cómo cambian los precios y costos en cada periodo." />
     <div className="commercial-filters"><TextSelect label="Producto" value={product} options={products} onChange={onProduct} /><TextSelect label="Mercado" value={market} options={markets} onChange={onMarket} /><NumberSelect label="Escenario" value={scenario} options={data.scenarios} onChange={onScenario} /></div>
-    <div className="economic-summary"><article><small>Demanda con margen positivo</small><strong>{number(eligibleDemand)}</strong><span>unidades en periodos con precio superior al costo</span></article><article><small>Ingreso potencial</small><strong>{usd(potentialRevenue)}</strong><span>si se atendiera toda esa demanda</span></article><article><small>Margen directo potencial</small><strong className={potentialContribution >= 0 ? "positive-value" : "negative-value"}>{usd(potentialContribution)}</strong><span>sin descontar máquinas ni almacenamiento</span></article></div>
+    <div className="economic-summary"><article><small>Demanda con margen positivo</small><strong>{number(eligibleDemand)} m</strong><span>en periodos con precio superior al costo</span></article><article><small>Ingreso potencial</small><strong>{usd(potentialRevenue)}</strong><span>si se atendiera toda esa demanda</span></article><article><small>Margen directo potencial</small><strong className={potentialContribution >= 0 ? "positive-value" : "negative-value"}>{usd(potentialContribution)}</strong><span>sin descontar máquinas ni almacenamiento</span></article></div>
     <EconomicChart data={rows} priceKey="price" priceName="Precio" />
-    <EconomicTable headers={["Periodo", "Demanda", "Precio USD", "Costo producto", "Margen directo", "Margen %", "Resultado por unidad"]} rows={rows.map((item) => [item.period, number(item.demand), usd(item.price, 4), usd(item.cost, 4), usd(item.margin, 4), marginPercent(item.marginPct), item.isProfitable ? "Precio mayor al costo" : item.margin === 0 ? "Precio igual al costo" : "Precio menor al costo"])} statusIndex={6} />
-    <p className="economic-footnote">La contribución potencial supone atender toda la demanda rentable del escenario. El optimizador decidirá cuánto puede producirse realmente.</p>
+    <EconomicTable headers={["Periodo", "Demanda (m)", "Precio (USD/m)", "Costo (USD/m)", "Margen directo (USD/m)", "Margen %", "Resultado por metro"]} rows={rows.map((item) => [item.period, number(item.demand), usd(item.price, 4), usd(item.cost, 4), usd(item.margin, 4), marginPercent(item.marginPct), item.isProfitable ? "Precio mayor al costo" : item.margin === 0 ? "Precio igual al costo" : "Precio menor al costo"])} statusIndex={6} />
   </section>;
 }
 
@@ -240,30 +232,24 @@ function ContractEconomicsView({ data, customers, products, terms, customer, pro
   return <section className="economic-panel">
     <EconomicHeading eyebrow="Compromiso obligatorio" title="Ventas por contrato" description="Revisa los pedidos que la fábrica debe cumplir y cómo afecta el descuento acordado al precio y al margen directo." />
     <div className="commercial-filters contract-economic-filters"><TextSelect label="Cliente" value={customer} options={customers} onChange={onCustomer} /><TextSelect label="Producto" value={product} options={products} onChange={onProduct} /><NumberSelect label="Escenario" value={scenario} options={data.scenarios} onChange={onScenario} /><LabeledSelect label="Condición" value={selectedTermKey} options={termOptions} onChange={onTerm} /></div>
-    <div className="economic-summary"><article><small>Demanda obligatoria</small><strong>{number(totalDemand)}</strong><span>escenario {scenario}</span></article><article><small>Ingreso contractual</small><strong>{usd(revenue)}</strong><span>descuento {percent(selectedTerm?.discount)}</span></article><article><small>Contribución directa</small><strong className={contribution >= 0 ? "positive-value" : "negative-value"}>{usd(contribution)}</strong><span>debe cumplirse aunque sea negativa</span></article></div>
+    <div className="economic-summary"><article><small>Demanda obligatoria</small><strong>{number(totalDemand)} m</strong><span>escenario {scenario}</span></article><article><small>Ingreso contractual</small><strong>{usd(revenue)}</strong><span>descuento {percent(selectedTerm?.discount)}</span></article><article><small>Contribución directa</small><strong className={contribution >= 0 ? "positive-value" : "negative-value"}>{usd(contribution)}</strong><span>debe cumplirse aunque sea negativa</span></article></div>
     <EconomicChart data={rows.map((item) => ({ ...item, price: item.effectivePrice }))} priceKey="price" priceName="Precio efectivo" />
-    <EconomicTable headers={["Periodo", "Demanda", "Precio base", "Precio con descuento", "Costo producto", "Margen directo", "Mercado"]} rows={rows.map((item) => [item.period, number(item.demand), usd(item.basePrice, 4), usd(item.effectivePrice, 4), usd(item.cost, 4), usd(item.margin, 4), item.market])} />
-    <p className="economic-footnote">La flexibilidad se conserva como condición contractual. No reduce la demanda obligatoria acordada para este proyecto.</p>
+    <EconomicTable headers={["Periodo", "Demanda (m)", "Precio base (USD/m)", "Precio con descuento (USD/m)", "Costo (USD/m)", "Margen directo (USD/m)", "Mercado"]} rows={rows.map((item) => [item.period, number(item.demand), usd(item.basePrice, 4), usd(item.effectivePrice, 4), usd(item.cost, 4), usd(item.margin, 4), item.market])} />
   </section>;
 }
 
 function CostParametersView({ data }: { data: EconomicAnalysisOverview }) {
-  const example = data.machine_costs[0];
   return <section className="economic-panel cost-explainer">
-    <EconomicHeading eyebrow="Datos para calcular un plan" title="¿Qué costos considera el modelo?" description="Estos valores ayudan a calcular el costo de producir, usar máquinas y mantener productos almacenados. Se muestran en dólares según el supuesto del proyecto." />
+    <EconomicHeading eyebrow="Parámetros del modelo" title="Otros costos" description="Tarifas en dólares estadounidenses (USD)." />
     <section className="cost-explainer-section">
-      <h3>1. Costo de cada producto</h3>
-      <p>Es el costo que el modelo asigna a cada unidad producida. El lote mínimo indica la menor cantidad que se produce cuando se activa un lote; el inventario inicial es lo que ya hay al comenzar.</p>
-      <div className="cost-product-cards">{data.product_costs.map((item) => <article key={item.product_code}><div className="cost-product-top"><span>Producto {item.product_code}</span><span>Por unidad</span></div><strong>{usd(item.product_cost, 4)}</strong><dl><div><dt>Lote mínimo</dt><dd>{number(item.minimum_lot_size)} unidades</dd></div><div><dt>Inventario inicial</dt><dd>{number(item.initial_stock)} unidades</dd></div></dl></article>)}</div>
+      <h3>Costo por producto</h3>
+      <div className="cost-product-cards">{data.product_costs.map((item) => <article key={item.product_code}><div className="cost-product-top"><span>Producto {item.product_code}</span><span>USD/m</span></div><strong>{usd(item.product_cost, 4)}</strong><dl><div><dt>Lote mínimo</dt><dd>{number(item.minimum_lot_size)} m</dd></div><div><dt>Inventario inicial</dt><dd>{number(item.initial_stock)} m</dd></div></dl></article>)}</div>
     </section>
     <section className="cost-explainer-section">
-      <h3>2. Costo de uso de máquinas</h3>
-      <p>El costo regular se multiplica por el tiempo de uso de cada máquina. Si se usa capacidad extraordinaria, se aplica el recargo indicado sobre esa tarifa. La unidad física de tiempo aún no está confirmada.</p>
-      {example && <p className="cost-example">Ejemplo: la máquina {example.machine_code} tiene una tarifa regular de <b>{usd(example.cost, 4)}</b> y un recargo extraordinario de <b>{percent(example.incremental_cost)}</b>. Su tarifa extraordinaria es <b>{usd(numeric(example.cost) * (1 + numeric(example.incremental_cost)), 4)}</b> por unidad de uso.</p>}
-      <div className="resource-table machine-cost-table"><table><thead><tr><th scope="col">Máquina</th><th scope="col">Tarifa regular</th><th scope="col">Recargo extraordinario</th><th scope="col">Tarifa extraordinaria</th></tr></thead><tbody>{data.machine_costs.map((item) => <tr key={item.machine_code}><td><span className="table-code">{item.machine_code}</span></td><td>{usd(item.cost, 4)}</td><td>{percent(item.incremental_cost)}</td><td>{usd(numeric(item.cost) * (1 + numeric(item.incremental_cost)), 4)}</td></tr>)}</tbody></table></div>
+      <h3>Costo de uso de máquinas</h3>
+      <div className="resource-table machine-cost-table"><table><thead><tr><th scope="col">Máquina</th><th scope="col">Tarifa regular (USD/s)</th><th scope="col">Recargo extraordinario</th><th scope="col">Tarifa extraordinaria (USD/s)</th></tr></thead><tbody>{data.machine_costs.map((item) => <tr key={item.machine_code}><td><span className="table-code">{item.machine_code}</span></td><td>{usd(item.cost, 4)}</td><td>{percent(item.incremental_cost)}</td><td>{usd(numeric(item.cost) * (1 + numeric(item.incremental_cost)), 4)}</td></tr>)}</tbody></table></div>
     </section>
-    <section className="cost-explainer-section"><h3>3. Costo de almacenamiento</h3><p>El modelo multiplica <b>{usd(data.summary.holding_cost, 6)}</b> por cada unidad que queda en inventario al final de cada periodo.</p><p className="cost-example">Ejemplo: si quedan 1.000 unidades, el costo de ese periodo sería <b>{usd(numeric(data.summary.holding_cost) * 1000, 4)}</b>.</p></section>
-    <div className="cost-boundary"><AlertTriangle size={17} /><p>Estos costos se calculan juntos en el plan de producción. El margen directo de las otras pestañas solo resta el costo del producto al precio de venta.</p></div>
+    <section className="cost-explainer-section"><h3>Costo de almacenamiento</h3><p><b>{usd(data.summary.holding_cost, 6)}</b> USD/m en inventario al cierre del periodo.</p></section>
   </section>;
 }
 

@@ -316,8 +316,8 @@ def _section_machine(ctx: dict[str, Any], machine_code: str) -> tuple[str, list[
     m_plan = next((x for x in (run["ranked_machines"] if run else []) if x["machine_code"] == machine_code), None)
     lines = [
         f"**Máquina {machine_code} (Excel `{ds['filename']}`):**",
-        f"- **Capacidad por periodo (política P1):** regular `{_fmt_num(md.get('regular_capacity', 0), 0)}` + extra `{_fmt_num(md.get('overtime_capacity', 0), 0)}` u. tiempo.",
-        f"- **Costo operativo:** `{_fmt_usd(md.get('regular_cost_rate', 0))}` por u. regular (recargo extra `{_fmt_num(md.get('overtime_surcharge', 0)*100, 1)}%`).",
+        f"- **Capacidad por periodo (política P1):** regular `{_fmt_num(md.get('regular_capacity', 0), 0)}` + extra `{_fmt_num(md.get('overtime_capacity', 0), 0)}` s.",
+        f"- **Costo operativo:** `{_fmt_usd(md.get('regular_cost_rate', 0))}` por segundo regular (recargo extra `{_fmt_num(md.get('overtime_surcharge', 0)*100, 1)}%`).",
         f"- **Productos atendidos ({len(prods)}):** {', '.join(prods) if prods else 'sin carga asignada'}.",
     ]
     highlights = [f"Máquina {machine_code}", f"Cap. reg: {_fmt_num(md.get('regular_capacity', 0), 0)}"]
@@ -341,7 +341,7 @@ def _section_product(ctx: dict[str, Any], product_code: str) -> tuple[str, list[
     route_str = " → ".join(f"{r['machine']} ({r['time']}/u)" for r in route) if route else "sin ruta"
     lines = [
         f"**Producto {product_code} (`{ds['filename']}`):**",
-        f"- **Costo variable unitario (`c_p`):** `{_fmt_usd(pd_info.get('unit_cost', 0))}` | **Lote mínimo (`L_p`):** `{_fmt_num(pd_info.get('minimum_lot', 0), 0)}` u. | **Stock inicial (`I_0`):** `{_fmt_num(pd_info.get('initial_stock', 0), 0)}` u.",
+        f"- **Costo variable unitario (`c_p`):** `{_fmt_usd(pd_info.get('unit_cost', 0))}` | **Lote mínimo (`L_p`):** `{_fmt_num(pd_info.get('minimum_lot', 0), 0)}` m | **Stock inicial (`I_0`):** `{_fmt_num(pd_info.get('initial_stock', 0), 0)}` m",
         f"- **Ruta y tiempos (`a_pm`):** {route_str}.",
     ]
     highlights = [
@@ -353,9 +353,9 @@ def _section_product(ctx: dict[str, Any], product_code: str) -> tuple[str, list[
         produced = run["production_by_product"].get(product_code, 0.0)
         inv_end = run["final_inventory_by_product"].get(product_code, 0.0)
         lines.append(
-            f"- **En el plan activo (Esc. {run['scenario']}):** producción total `{_fmt_num(produced, 0)}` u. y cierre al último periodo en `{_fmt_num(inv_end, 0)}` u."
+            f"- **En el plan activo (Esc. {run['scenario']}):** producción total `{_fmt_num(produced, 0)}` m y cierre al último periodo en `{_fmt_num(inv_end, 0)}` m"
         )
-        highlights.append(f"Producción plan: {_fmt_num(produced, 0)} u.")
+        highlights.append(f"Producción plan: {_fmt_num(produced, 0)} m")
     return "\n".join(lines), highlights, [
         "¿Qué variables usa el modelo IO-1?",
         "¿Hay stockout u overstock en este plan?",
@@ -384,10 +384,10 @@ def _build_intent_sections(ctx: dict[str, Any], active_module: str | None) -> di
         "**Variables de decisión, conjuntos y parámetros (IO-1):**\n"
         f"- **Conjuntos e índices:** productos *p* ∈ *P* (`{cnt['products']}`), máquinas *m* ∈ *M* (`{cnt['machines']}`), periodos *t* ∈ *T* (`{cnt['periods']}`), mercados opcionales *n* ∈ *N* (`{cnt['markets']}`), escenarios *s* ∈ *S* (`{cnt['scenarios']}`) y rutas activas (*p*,*m*) ∈ *A*.\n"
         "- **6 familias de variables de decisión:**\n"
-        "  • `x_pt ≥ 0`: unidades a fabricar del cable *p* en el periodo *t*.\n"
+        "  • `x_pt ≥ 0`: metros a fabricar del cable *p* en el periodo *t*.\n"
         "  • `I_pt ≥ 0`: inventario final guardado al cierre del periodo *t*.\n"
         "  • `y_pt ∈ {0, 1}`: binaria de activación de lote (exige lote mínimo *L_p* y carga tiempo/costo de cambio SMED).\n"
-        "  • `q_pnt ≥ 0`: unidades de demanda opcional aceptadas para venta en el mercado *n*.\n"
+        "  • `q_pnt ≥ 0`: metros de demanda opcional aceptadas para venta en el mercado *n*.\n"
         "  • `r_mt ≥ 0` y `o_mt ≥ 0`: tiempo regular y tiempo extra consumidos en la máquina *m*.\n"
         "- **Parámetros clave del Excel:** demanda contractual/opcional (`d^C`, `d^N`), precios netos (`π^C`, `π^N`), costos (`c_p`, `g_m`, `δ_m`, `h`), lote mínimo (`L_p`), tiempos (`a_pm`, `T^cambio`) y paradas (`ρ`).",
         ["6 variables: x_pt, I_pt, y_pt, q_pnt, r_mt, o_mt", "Binaria y_pt ∈ {0,1}"],
@@ -395,7 +395,7 @@ def _build_intent_sections(ctx: dict[str, Any], active_module: str | None) -> di
     )
 
     run_line = (
-        f"- **Resultado vigente (`{ds['filename']}` · Esc. {run['scenario']}):** margen óptimo `Z* = {_fmt_usd(run['objective_value'])}`, producción `{_fmt_num(_f(run['summary'].get('total_production')), 0)}` u., servicio opcional `{_fmt_num(_f(run['summary'].get('non_contract_service_rate_pct')))}%` y pico de máquina `{_fmt_num(_f(run['summary'].get('max_machine_utilization_pct')))}%`."
+        f"- **Resultado vigente (`{ds['filename']}` · Esc. {run['scenario']}):** margen óptimo `Z* = {_fmt_usd(run['objective_value'])}`, producción `{_fmt_num(_f(run['summary'].get('total_production')), 0)}` m, servicio opcional `{_fmt_num(_f(run['summary'].get('non_contract_service_rate_pct')))}%` y pico de máquina `{_fmt_num(_f(run['summary'].get('max_machine_utilization_pct')))}%`."
         if run
         else f"- **Estado en `{ds['filename']}`:** archivo listo en BD; ve al **Módulo 05** para ejecutar el solver HiGHS sobre estos datos."
     )
@@ -434,17 +434,17 @@ def _build_intent_sections(ctx: dict[str, Any], active_module: str | None) -> di
     excel_lines = [
         f"**Análisis en vivo del Excel activo (`{ds['filename']}` · v{ds['version']}):**",
         f"- **Dimensión:** `{cnt['products']}` productos ({prod_preview}), `{cnt['machines']}` máquinas, `{cnt['periods']}` periodos, `{cnt['markets']}` mercados y `{cnt['scenarios']}` escenarios.",
-        f"- **Inventario inicial (`I_0`):** `{_fmt_num(sum(p['initial_stock'] for p in ctx['product_details'].values()), 0)}` u. · **Tarifa holding (`h`):** `{ctx['holding_cost']}` USD/u.",
+        f"- **Inventario inicial (`I_0`):** `{_fmt_num(sum(p['initial_stock'] for p in ctx['product_details'].values()), 0)}` m · **Tarifa holding (`h`):** `{ctx['holding_cost']}` USD/m",
         "- **Lotes mínimos `L_p`:** " + ", ".join(f"{p}: {_fmt_num(ctx['product_details'][p]['minimum_lot'], 0)}" for p in ctx["products"][:6] if p in ctx["product_details"]) + ".",
     ]
     if top_sc:
         excel_lines.append(
-            f"- **Demanda Escenario {top_sc['scenario']}:** contractual `{_fmt_num(top_sc['contract_demand'], 0)}` u. + opcional `{_fmt_num(top_sc['optional_demand'], 0)}` u."
+            f"- **Demanda Escenario {top_sc['scenario']}:** contractual `{_fmt_num(top_sc['contract_demand'], 0)}` m + opcional `{_fmt_num(top_sc['optional_demand'], 0)}` m"
         )
     if run:
         s = run["summary"]
         excel_lines.append(
-            f"- **Plan optimizado (Esc. {run['scenario']} · {run['contract_code']}):** Margen `{_fmt_usd(run['objective_value'])}`, producción `{_fmt_num(_f(s.get('total_production')), 0)}` u., servicio opcional `{_fmt_num(_f(s.get('non_contract_service_rate_pct')))}%`."
+            f"- **Plan optimizado (Esc. {run['scenario']} · {run['contract_code']}):** Margen `{_fmt_usd(run['objective_value'])}`, producción `{_fmt_num(_f(s.get('total_production')), 0)}` m, servicio opcional `{_fmt_num(_f(s.get('non_contract_service_rate_pct')))}%`."
         )
     excel_lines.append("- *Nota:* si subes un nuevo `.xlsx` en el **Módulo 01 (ETL)**, leeré sus cifras nuevas automáticamente.")
     sections["excel"] = (
@@ -458,7 +458,7 @@ def _build_intent_sections(ctx: dict[str, Any], active_module: str | None) -> di
         sections["bottleneck"] = (
             f"**Capacidad y cuellos de botella (Esc. {run['scenario']} · `{ds['filename']}`):**\n"
             + "\n".join(
-                f"- **Máquina {m['machine_code']}:** pico `{m['peak_utilization_pct']}%`, promedio `{m['avg_utilization_pct']}%`, tiempo extra `{_fmt_num(m['overtime_used'], 0)}` u."
+                f"- **Máquina {m['machine_code']}:** pico `{m['peak_utilization_pct']}%`, promedio `{m['avg_utilization_pct']}%`, tiempo extra `{_fmt_num(m['overtime_used'], 0)}` s"
                 for m in top3
             )
             + f"\n- **Costo máquina total:** regular `{_fmt_usd(_f(run['summary'].get('regular_machine_cost')))}` + extra `{_fmt_usd(_f(run['summary'].get('overtime_machine_cost')))}`.",
@@ -475,10 +475,10 @@ def _build_intent_sections(ctx: dict[str, Any], active_module: str | None) -> di
     profiles = assump["maintenance_profiles"]
     sections["before_after"] = (
         "**Puente comercial Antes vs. Ahora (A → B → C → D en Módulos 05B y 09):**\n"
-        f"- **A · Antes (reactivo):** captura `{assump['reactive_capture_pct']}%`, colchón reactivo `{assump['reactive_buffer_pct']}%`, emergencia `{assump['emergency_purchase_premium']}x` costo, `{profiles['corrective']['downtime_pct']}%` de paradas correctivas y cambio `{assump['changeover_time_present']:,}` u.\n"
+        f"- **A · Antes (reactivo):** captura `{assump['reactive_capture_pct']}%`, colchón reactivo `{assump['reactive_buffer_pct']}%`, emergencia `{assump['emergency_purchase_premium']}x` costo, `{profiles['corrective']['downtime_pct']}%` de paradas correctivas y cambio `{assump['changeover_time_present']:,}` s\n"
         "- **B · + MILP HiGHS:** optimiza lotes y elimina pedidos con margen negativo bajo el mismo entorno de A.\n"
         f"- **C · + Mantenimiento Predictivo:** baja paradas de `{profiles['corrective']['downtime_pct']}%` a `{profiles['predictive']['downtime_pct']}%` (`{_fmt_usd(profiles['predictive']['cost_per_machine'])}/máq`).\n"
-        f"- **D · Ahora (OptiFactory + SMED):** reduce el cambio a `{assump['changeover_time_improved']:,}` u. (−50 %).",
+        f"- **D · Ahora (OptiFactory + SMED):** reduce el cambio a `{assump['changeover_time_improved']:,}` s (−50 %).",
         ["Puente A → B → C → D", f"Paradas: {profiles['corrective']['downtime_pct']}% → {profiles['predictive']['downtime_pct']}%"],
         ["¿Por qué el modelo A puede dar pérdida?", "¿Qué pasa en el Simulador 3D?", "Analiza mantenimiento predictivo vs. preventivo"],
     )
@@ -488,18 +488,18 @@ def _build_intent_sections(ctx: dict[str, Any], active_module: str | None) -> di
         f"- **Correctivo (sin plan):** `{profiles['corrective']['downtime_pct']}%` paradas · `{_fmt_usd(profiles['corrective']['cost_per_machine'])}/máq` · falla `{_fmt_usd(profiles['corrective']['repair_cost_per_failure'])}`.\n"
         f"- **Preventivo:** `{profiles['preventive']['downtime_pct']}%` paradas · `{_fmt_usd(profiles['preventive']['cost_per_machine'])}/máq`.\n"
         f"- **Predictivo (CBM):** `{profiles['predictive']['downtime_pct']}%` paradas · `{_fmt_usd(profiles['predictive']['cost_per_machine'])}/máq` (mayor durabilidad restante).\n"
-        f"- **Setup/Changeover:** `{assump['changeover_time_present']:,}` u. antes vs. `{assump['changeover_time_improved']:,}` u. con SMED (`{_fmt_usd(assump['setup_cost_per_lot'])}/lote`). Validación MILP exacta arriba en el **Módulo 06**.",
+        f"- **Setup/Changeover:** `{assump['changeover_time_present']:,}` s antes vs. `{assump['changeover_time_improved']:,}` s con SMED (`{_fmt_usd(assump['setup_cost_per_lot'])}/lote`). Validación MILP exacta arriba en el **Módulo 06**.",
         [f"Predictivo: {profiles['predictive']['downtime_pct']}% downtime", f"Setup: {_fmt_usd(assump['setup_cost_per_lot'])}/lote"],
         ["¿Cuál es el cuello de botella?", "¿Qué dice el puente Antes vs. Ahora?", "¿Qué muestra el Simulador 3D?"],
     )
 
     inv_extra = ""
-    inv_chips = [f"Holding h = {ctx['holding_cost']}/u.", f"Cobertura máx: {assump['overstock_coverage_ratio']}x"]
+    inv_chips = [f"Holding h = {ctx['holding_cost']}/m", f"Cobertura máx: {assump['overstock_coverage_ratio']}x"]
     if run:
         s = run["summary"]
         inv_extra = (
-            f"\n- **En Esc. {run['scenario']}:** stockout opcional `{_fmt_num(_f(s.get('unmet_optional_demand')), 0)}` u. "
-            f"(**costo de oportunidad `{_fmt_usd(_f(s.get('stockout_opportunity_cost')))}`**), overstock `{_fmt_num(_f(s.get('overstock_units')), 0)}` u. y holding `{_fmt_usd(_f(s.get('holding_cost')))}`."
+            f"\n- **En Esc. {run['scenario']}:** stockout opcional `{_fmt_num(_f(s.get('unmet_optional_demand')), 0)}` m "
+            f"(**costo de oportunidad `{_fmt_usd(_f(s.get('stockout_opportunity_cost')))}`**), overstock `{_fmt_num(_f(s.get('overstock_units')), 0)}` m y holding `{_fmt_usd(_f(s.get('holding_cost')))}`."
         )
         inv_chips.append(f"Stockout: {_fmt_usd(_f(s.get('stockout_opportunity_cost')))}")
     sections["inventory"] = (

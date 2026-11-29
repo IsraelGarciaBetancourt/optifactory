@@ -249,17 +249,14 @@ def test_capacities_use_first_period_for_each_machine() -> None:
         assert source == 40
 
 
-def test_run_keeps_units_configured_at_creation() -> None:
+def test_new_run_uses_fixed_units_in_spite_of_old_settings() -> None:
     from app.models.project_settings import ProjectUnits
     with make_session() as db:
         seed_optimization_dataset(db)
-        units = ProjectUnits(id=1, time_unit="minutes", quantity_unit="meters")
-        db.add(units); db.commit()
+        db.add(ProjectUnits(id=1, time_unit="minutes", quantity_unit="units")); db.commit()
         run = create_optimization_run(db, scenario=1, contract_code="QF", flexibility=Decimal("0.1"))
-        units.time_unit = "hours"
-        db.commit()
         result = execute_optimization_run(db, run.id)
-        assert result.input_snapshot["units"] == {"currency": "USD", "time_unit": "minutes", "quantity_unit": "meters"}
+        assert result.input_snapshot["units"] == {"currency": "USD", "time_unit": "seconds", "quantity_unit": "meters"}
         reference = execute_optimization_run(db, create_contract_only_reference(db, result.id).id)
         assert reference.input_snapshot["units"] == result.input_snapshot["units"]
         assert reference.objective_value < result.objective_value

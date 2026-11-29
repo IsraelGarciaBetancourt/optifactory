@@ -1,0 +1,175 @@
+.model {
+  --formula-font: "Cambria Math", "STIX Two Math", Georgia, serif;
+  --model-muted: #405771;
+}
+
+.model var {
+  font-family: var(--formula-font);
+  white-space: nowrap;
+}
+
+.model :is(sub, sup) {
+  font-size: 0.72em;
+}
+
+.model .lead {
+  color: var(--model-muted);
+  font-size: 14px;
+  line-height: 1.55;
+  margin-block: 10px;
+  max-inline-size: 90ch;
+}
+
+.rule,
+.parameters,
+.scope {
+  background: #fbfdff;
+  border: 1px solid #d7e3ee;
+  border-radius: 15px;
+  min-inline-size: 0;
+  padding: clamp(14px, 2.3vw, 23px);
+}
+
+.rules {
+  display: grid;
+  gap: 12px;
+}
+
+.rule {
+  align-content: start;
+  border-block-start: 3px solid #78a9c4;
+  display: grid;
+  gap: 10px;
+}
+
+.rule h3 {
+  font-size: clamp(16px, 1.75vw, 19px);
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.rule p,
+.parameters dd,
+.scope p {
+  color: var(--model-muted);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.rule p:empty {
+  display: none;
+}
+
+.rule .equation {
+  background: #ecf4fc;
+  border-radius: 8px;
+  color: #173b57;
+  font-family: var(--formula-font);
+  font-size: clamp(16px, 1.55vw, 21px);
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+  padding: 9px 12px;
+}
+
+.equation > span {
+  display: inline-block;
+  margin-inline-end: 0.35em;
+}
+
+.equation .fraction {
+  align-items: center;
+  display: inline-grid;
+  grid-template-columns: minmax(0, 1fr);
+  max-inline-size: 100%;
+  text-align: center;
+  vertical-align: middle;
+}
+
+.fraction > span:first-child {
+  border-block-end: 1px solid currentColor;
+  padding-inline: 4px;
+}
+
+.capacityExample {
+  background: #e7f5f1;
+  border-radius: 9px;
+  color: #24534d;
+  display: grid;
+  gap: 2px;
+  overflow-wrap: anywhere;
+  padding: 10px 12px;
+}
+
+.capacityExample span {
+  font-size: 13px;
+}
+
+.parameters {
+  margin-block-start: 10px;
+  padding-block: 12px;
+}
+
+.parameters summary {
+  color: #244d6c;
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.parameters dl {
+  display: grid;
+  gap: 12px;
+  padding-block-start: 14px;
+}
+
+.parameters dt {
+  color: #254e6c;
+  font-size: 17px;
+  font-weight: 650;
+}
+
+.parameters dd {
+  margin-inline-start: 0;
+}
+
+.marginDefinition {
+  align-items: baseline;
+  background: #e7f5f1;
+  border-radius: 10px;
+  color: #214c48;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-block-end: 10px;
+  padding: 11px 15px;
+}
+
+.marginTable tbody th {
+  inline-size: 44%;
+  overflow-wrap: anywhere;
+}
+
+.marginTable tbody td {
+  color: #173b57;
+  font-family: var(--formula-font);
+  font-size: clamp(15px, 1.45vw, 19px);
+  overflow-wrap: anywhere;
+}
+
+.income,
+.cost {
+  font-weight: 700;
+}
+
+.income { color: #176259; }
+.cost { color: #91402c; }
+
+.scope nav {
+  margin-block-start: 12px;
+}
+
+@container factory-context (width >= 740px) {
+  .rules,
+  .parameters dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

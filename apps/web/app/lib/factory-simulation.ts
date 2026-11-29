@@ -129,9 +129,29 @@ export function buildPlanSchedule(config: SimulationConfig): SimulationConfig {
   }) };
 }
 
-export function checkPlanSchedule(config: SimulationConfig, plan: Array<{ machine_code: string; regular_capacity: number | string; overtime_capacity: number | string; regular_used: number | string; overtime_used: number | string }>): { error: string | null; horizon: number; completion: number | null } {
+type MonthlyMachinePlan = Array<{
+  machine_code: string;
+  regular_capacity: number | string;
+  overtime_capacity: number | string;
+  regular_used: number | string;
+  overtime_used: number | string;
+}>;
+
+export function checkPlanSchedule(config: SimulationConfig, plan: MonthlyMachinePlan, plannedSetupTime = 0): { error: string | null; horizon: number; completion: number | null } {
+  if (!Number.isFinite(plannedSetupTime) || plannedSetupTime < 0) {
+    return { error: "El tiempo de preparación registrado en el plan no es válido.", horizon: 0, completion: null };
+  }
   const loads = new Map<string, number>();
-  for (const product of config.products) for (const operation of product.operations) loads.set(operation.machine, (loads.get(operation.machine) ?? 0) + product.quantity * operation.timePerUnit);
+  for (const product of config.products) {
+    const productLoads = new Map<string, number>();
+    for (const operation of product.operations) {
+      productLoads.set(operation.machine, (productLoads.get(operation.machine) ?? 0) + product.quantity * operation.timePerUnit);
+    }
+    for (const [machine, processingTime] of productLoads) {
+      // M05 reserves one preparation per active product and machine in the month.
+      loads.set(machine, (loads.get(machine) ?? 0) + processingTime + plannedSetupTime);
+    }
+  }
   const seenMachines = new Set<string>();
   for (const row of plan) {
     if (seenMachines.has(row.machine_code)) return { error: `La máquina ${row.machine_code} aparece más de una vez en el plan.`, horizon: 0, completion: null };
@@ -152,6 +172,56 @@ export function checkPlanSchedule(config: SimulationConfig, plan: Array<{ machin
   const result = new FactorySimulation(config).advance(horizon);
   if (!result.complete) return { error: "Esta secuencia no termina dentro de la ventana supuesta del periodo. Revisa las rutas y el plan; no se ha demostrado que el plan sea imposible.", horizon, completion: null };
   return { error: null, horizon, completion: result.time };
+}
+
+export type PlanScheduleValidation = {
+  horizon: number;
+  completion: number;
+  strategy: "distribuida" | "por campañas";
+};
+
+export function selectPlanSchedule(
+  config: SimulationConfig,
+  plan: MonthlyMachinePlan,
+  plannedSetupTime: number,
+): { error: string } | { config: SimulationConfig; validation: PlanScheduleValidation; comparison: PresentVsOptimizedSimulationReport } {
+  const staggered = buildPlanSchedule(config);
+  const issue = validateSimulation(staggered);
+  if (issue) return { error: issue };
+
+  let releaseTime = 0;
+  const campaignProducts = staggered.products.map((product) => {
+    const firstArrival = releaseTime;
+    const batches = Math.ceil(product.quantity / product.batchSize);
+    releaseTime += Math.max(
+      product.quantity * product.operations[0].timePerUnit,
+      batches * staggered.transportTime,
+    );
+    return { ...product, firstArrival, arrivalInterval: staggered.transportTime };
+  });
+  const candidates = [
+    { strategy: "distribuida", config: staggered },
+    { strategy: "por campañas", config: { ...staggered, products: campaignProducts } },
+  ] as const;
+
+  let error = "";
+  let best: { config: SimulationConfig; validation: PlanScheduleValidation; comparison: PresentVsOptimizedSimulationReport } | undefined;
+  for (const candidate of candidates) {
+    const checked = checkPlanSchedule(candidate.config, plan, plannedSetupTime);
+    if (checked.error || checked.completion === null) {
+      error ||= checked.error ?? "No se pudo comprobar la secuencia.";
+      continue;
+    }
+    const comparison = comparePresentVsOptimizedSimulation(candidate.config, checked.horizon);
+    if (!best || comparison.optimized.makespan < best.comparison.optimized.makespan) {
+      best = {
+        config: candidate.config,
+        validation: { horizon: checked.horizon, completion: checked.completion, strategy: candidate.strategy },
+        comparison,
+      };
+    }
+  }
+  return best ?? { error };
 }
 
 /** Ajusta los tamaños iniciales solo si el plan excede el límite de lotes. */

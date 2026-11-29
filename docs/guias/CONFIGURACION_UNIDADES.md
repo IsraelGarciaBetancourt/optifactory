@@ -1,13 +1,21 @@
-# Configuración de unidades
+# Unidades del proyecto
 
-En **Configuración** se pueden declarar las unidades de tiempo y de cantidad del proyecto. La moneda permanece en dólares estadounidenses (USD), según la decisión acordada. Los usuarios con rol `viewer` pueden consultar los valores; solo `admin` puede modificarlos.
+| Magnitud | Unidad fija |
+| --- | --- |
+| Moneda | Dólar estadounidense (USD) |
+| Demanda, producción, ventas, lotes e inventario de cable | Metros (m) |
+| Tiempo de proceso por metro de cable | Segundos por metro (s/m) |
+| Capacidad por máquina y período, traslados y cambios de formato | Segundos (s) |
+| Duraciones y ventana operativa del simulador 3D | Horas (h) |
 
-Por defecto, tiempo y cantidad aparecen como **Sin confirmar**. Las opciones son segundos, minutos u horas para tiempo y unidades, metros o kilómetros para cantidad. La configuración es compartida por el proyecto.
+Las unidades se fijan como convención de OptiFactory. Se conservan los valores numéricos del Excel. Los precios y costos por longitud se interpretan en USD/m y la tarifa de uso de una máquina en USD/s. La ficha del dataset confirma los 12 meses del caso y describe los campos de tiempo sin declarar sus unidades físicas. [Ficha del dataset](https://data.mendeley.com/datasets/ggfv832bgs/1)
 
-**Los cambios no convierten ni alteran los números del Excel, los datos importados o los resultados.** Por ejemplo, elegir horas declara que las cifras existentes de tiempo de proceso y capacidad se interpretan en horas; no divide, multiplica ni confirma que esa sea la unidad de la fuente. El tiempo de proceso y la capacidad deben estar en una escala compatible. Cambiar la unidad de cantidad también cambia la interpretación de precios y costos por cantidad, sin convertirlos.
+## Horizonte del plan y duración simulada
 
-Las nuevas ejecuciones guardan la configuración vigente al crearlas. Las referencias y simulaciones heredan la de su ejecución de origen. Una ejecución antigua sin ese registro aparece como **no registrada** y sus reportes no usan la configuración nueva para completar el dato. Los reportes Excel y PDF muestran la información guardada de cada corrida.
+El optimizador planifica 12 períodos mensuales en el caso de referencia. El simulador reproduce la producción de **un mes seleccionado**. Su ventana operativa corresponde a la menor capacidad total entre las máquinas utilizadas para esa producción. En el primer mes del caso, las 14 máquinas comparten la misma capacidad base de 529.200 s regulares (147 h) y 226.800 s extra (63 h), para una ventana de 210 h.
 
-La pantalla y el indicador general muestran los supuestos actuales; el detalle de optimización muestra además las unidades de la corrida seleccionada. La fuente original no confirma la moneda ni las unidades físicas, por lo que deben validarse antes de presentarlas como hechos.
+El simulador divide los segundos entre 3.600 para mostrar la duración en horas. Por ejemplo, 898.180,8 s equivalen a 249,49 h. Con una ventana de 210 h, el cronograma simulado excede la disponibilidad en un 18,81 %. La duración de la animación se elige aparte. Los tiempos de paradas y cambios acumulados en varias máquinas se muestran como horas-máquina.
 
-Para instalar el cambio en un entorno existente, aplicar las migraciones (`./scripts/migrate.sh`), actualizar y reiniciar la API y el worker, y volver a cargar la aplicación. No se requiere importar de nuevo el Excel. Si se desea que una corrida tenga unidades registradas, configurarlas y crear una nueva ejecución.
+## Corridas guardadas
+
+Configuración muestra los valores fijos para todos los usuarios. Una corrida base nueva guarda USD, metros y segundos. Las referencias y experimentos guardan las unidades de su corrida de origen. El registro original y los reportes de corridas antiguas conservan las unidades con que se guardaron. El simulador aplica la convención vigente a las cifras de origen al representar un plan.
