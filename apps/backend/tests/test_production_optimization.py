@@ -146,12 +146,18 @@ def test_lp_shadow_price_and_reduced_cost_match_manual_example() -> None:
     assert analyze_relaxation(model, integrated=False)["solver"]["objective"] == pytest.approx(55)
 
 
-@pytest.mark.parametrize("transfer, expected", [(1, "schedule_optimal"), (8000, "schedule_feasible"), (756000, "SCHEDULE_NOT_FOUND")])
-def test_monthly_optimization_replays_each_schedule_before_saving(transfer, expected) -> None:
+@pytest.mark.parametrize("transfer, time_per_unit, expected", [
+    (1, 1, "schedule_optimal"),
+    (8000, 6300, "schedule_feasible"),
+    # Processing uses 150 h, but entrance transfer leaves less than 145 h.
+    # A retry based on the 210 h limit alone repeats the rejected quantities.
+    (236000, 4500, "schedule_feasible"),
+    (756000, 6300, "SCHEDULE_NOT_FOUND"),
+])
+def test_monthly_optimization_replays_each_schedule_before_saving(transfer, time_per_unit, expected) -> None:
     with make_session() as db:
         dataset = seed_optimization_dataset(db)
-        # 120 m use every second of the 210 h window, leaving no time for the entrance transfer.
-        db.execute(update(domain.operation_times).values(production_time=6300 if transfer > 1 else 1))
+        db.execute(update(domain.operation_times).values(production_time=time_per_unit))
         if transfer > 1:
             db.execute(update(domain.machine_capacities).values(regular_time=529200, overtime=226800))
             db.execute(update(domain.overtime_costs).values(cost=Decimal("0.0001")))
@@ -175,6 +181,7 @@ def test_monthly_optimization_replays_each_schedule_before_saving(transfer, expe
         assert result.result_summary["contract_demand_fulfilled"] == 40
         assert result.result_summary["schedule_optimality_proven"] is (expected == "schedule_optimal")
         assert (result.result_summary["schedule_attempts"] > 1) is (transfer > 1)
+        assert result.result_summary["selected_attempt"] == (2 if transfer > 1 else 1)
         assert result.result_summary["schedule_gap_usd"] >= (0.01 if transfer > 1 else 0)
         schedule = result.input_snapshot["production_schedule"]
         assert [record["period"] for record in schedule] == [1, 2]

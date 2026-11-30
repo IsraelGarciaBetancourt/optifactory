@@ -39,6 +39,7 @@ from app.services.solver_diagnostics import OptimizationSolveError, solution_res
 
 ZERO = Decimal("0")
 OUTPUT_QUANTUM = Decimal("0.00000001")
+SCHEDULE_RETRY_LOAD_REDUCTION = 0.05
 MAINTENANCE_MODE_DEFAULTS: dict[str, tuple[Decimal, Decimal, Decimal]] = {
     mode: (profile["downtime_pct"], profile["cost_per_machine"], profile["program_cost_per_machine"])
     for mode, profile in MAINTENANCE_PROFILES.items()
@@ -709,6 +710,8 @@ def execute_optimization_run(db: Session, run_id: UUID) -> OptimizationRun:
     best_score = float("-inf")
     selected_attempt_index = 0
     selected_load_factor = 1.0
+    load_factors_by_period: dict[int, float] = {}
+    selected_load_factors_by_period: dict[int, float] = {}
     selected_candidate_status: str | None = None
     total_attempts_run = 0
     extra_attempt_after_success = False
@@ -735,9 +738,24 @@ def execute_optimization_run(db: Session, run_id: UUID) -> OptimizationRun:
             db.commit()
             solver.options["time_limit"] = 20
             for period in sorted(failed_periods):
+                period_factor = factor
+                if not extra_attempt_after_success:
+                    # Cut below the rejected plan's peak utilization so the retry changes the plan.
+                    peak_utilization = max(
+                        (
+                            value(model.regular_used[machine, period] + model.overtime_used[machine, period])
+                            / load_limits[(machine, period)]
+                            for machine in machines if load_limits[(machine, period)] > 0
+                        ),
+                        default=1.0,
+                    )
+                    period_factor = min(factor, peak_utilization * (1 - SCHEDULE_RETRY_LOAD_REDUCTION))
+                if period_factor >= load_factors_by_period.get(period, 1.0):
+                    continue
+                load_factors_by_period[period] = period_factor
                 for machine in machines:
                     model.schedule_capacity.add(model.regular_used[machine, period] + model.overtime_used[machine, period]
-                                                <= factor * load_limits[(machine, period)])
+                                                <= period_factor * load_limits[(machine, period)])
         loaded = True
         try:
             results = solver.solve(model, tee=False)
@@ -782,6 +800,7 @@ def execute_optimization_run(db: Session, run_id: UUID) -> OptimizationRun:
             best_score = score
             selected_attempt_index = attempt
             selected_load_factor = factor
+            selected_load_factors_by_period = load_factors_by_period.copy()
             selected_candidate_status = str(termination)
             best_schedule = (schedules, [(variable, value(variable)) for variable in model.component_data_objects(Var, active=True)])
         if extra_attempt_after_success or (upper_bound is not None and upper_bound - best_score <= 0.005):
@@ -1133,6 +1152,9 @@ def execute_optimization_run(db: Session, run_id: UUID) -> OptimizationRun:
                 "selected_attempt": selected_attempt_index + 1,
                 "total_attempts_evaluated": total_attempts_run,
                 "selected_load_factor": selected_load_factor,
+                "applied_load_factors_by_period": {
+                    str(period): factor for period, factor in selected_load_factors_by_period.items()
+                },
                 "candidate_solver_status": selected_candidate_status,
                 "programming_window_seconds": window,
                 "search_method": "permutations_le4_or_rotations_x_batch_factors_x_campaign_or_distributed",
@@ -1140,6 +1162,7 @@ def execute_optimization_run(db: Session, run_id: UUID) -> OptimizationRun:
                     "max_lots": sched_inputs.get("maxLots", 40),
                     "batch_factors": [1, 0.5, 2, 4],
                     "exploratory_load_factors": list(attempts),
+                    "retry_load_reduction": SCHEDULE_RETRY_LOAD_REDUCTION,
                 },
                 "status_reason": certificate_reason,
             },
